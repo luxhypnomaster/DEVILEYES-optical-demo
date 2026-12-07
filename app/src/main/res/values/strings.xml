@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">DEVILEYES</string>
+    <string name="screen_title">Оптическая кнопка</string>
+    <string name="viewfinder_description">Предпросмотр задней камеры с круглой зоной кнопки</string>
+    <string name="permission_needed">Разрешите доступ к камере для демонстрации.</string>
+    <string name="permission_denied">Камера недоступна. Разрешите доступ в настройках приложения.</string>
+    <string name="camera_starting">Запускаем заднюю камеру…</string>
+    <string name="camera_unavailable">Задняя камера недоступна на этом устройстве.</string>
+    <string name="camera_error">Не удалось запустить камеру. Проверьте, свободна ли она, и повторите попытку.</string>
+    <string name="ready">Демонстрация остановлена.</string>
+    <string name="calibrating">Начальная настройка. Оставьте круг свободным.</string>
+    <string name="active">Держите телефон неподвижно и поднесите руку к кругу в кадре.</string>
+    <string name="activated">Оптическая кнопка сработала.</string>
+    <string name="active_without_flash">Вспышка недоступна. Подтверждение появится на экране.</string>
+    <string name="flash_error">Не удалось включить фонарик. Подтверждение появится на экране.</string>
+    <string name="flash_off_error">Не удалось выключить фонарик. Демонстрация остановлена.</string>
+    <string name="grant_camera">Разрешить камеру</string>
+    <string name="open_settings">Открыть настройки</string>
+    <string name="start_demo">Начать демонстрацию</string>
+    <string name="stop_demo">Остановить демонстрацию</string>
+    <string name="retry_camera">Повторить запуск камеры</string>
+</resources>
