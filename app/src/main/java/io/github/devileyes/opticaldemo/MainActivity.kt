@@ -35,7 +35,7 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity() {
     private val analysisExecutor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
-    private val mainExecutor by lazy { ContextCompat.getMainExecutor(this) }
+    private val uiExecutor by lazy { ContextCompat.getMainExecutor(this) }
 
     private lateinit var previewView: PreviewView
     private lateinit var overlay: ButtonOverlay
@@ -175,7 +175,7 @@ class MainActivity : ComponentActivity() {
                 cameraError = true
             }
             render()
-        }, mainExecutor)
+        }, uiExecutor)
     }
 
     private fun releaseCamera() {
@@ -257,7 +257,7 @@ class MainActivity : ComponentActivity() {
                 turnOffTorch(reportFailure = true)
                 render()
             }
-        }, mainExecutor)
+        }, uiExecutor)
     }
 
     private fun turnOffTorch(reportFailure: Boolean) {
@@ -277,7 +277,7 @@ class MainActivity : ComponentActivity() {
                 cameraError = true
                 render()
             }
-        }, mainExecutor)
+        }, uiExecutor)
     }
 
     private fun render() {
