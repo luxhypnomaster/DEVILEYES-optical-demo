@@ -8,6 +8,10 @@ val controlVersion = providers.gradleProperty("devileyesControlVersionCode").map
     raw.toInt().also { require(it == 9 || it == 10) }
 }.orElse(10)
 
+val releaseVersion = providers.gradleProperty("devileyesReleaseVersionCode").map { raw ->
+    raw.toInt().also { require(it in 11..999_999_999) }
+}
+
 android {
     namespace = "io.github.devileyes.opticaldemo"
     compileSdk = 35
@@ -16,7 +20,7 @@ android {
         applicationId = "io.github.devileyes.opticaldemo"
         minSdk = 23
         targetSdk = 35
-        versionCode = controlVersion.get()
+        versionCode = releaseVersion.orElse(controlVersion).get()
         versionName = "0.1.8-signing-review"
     }
 

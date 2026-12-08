@@ -11,6 +11,10 @@ on:
         description: 'PK-011: build, sign and test control APKs 9 and 10 using the owner-authorized key'
         type: boolean
         default: false
+      release_version_code:
+        description: 'Optional versionCode above 10 for one release APK (requires sign_update)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -46,12 +50,21 @@ jobs:
           name: debug-ci-NOT-FOR-UPDATE
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      - name: Assemble two consecutive control inputs
+      - name: Assemble APKs for signing
         if: github.event_name == 'workflow_dispatch' && inputs.sign_update == true && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/mvp01-1-game-shell')
         shell: bash
+        env:
+          RELEASE_VERSION_CODE: ${{ inputs.release_version_code }}
         run: |
           set -euo pipefail
           mkdir -p pk011-input
+          if [[ -n "$RELEASE_VERSION_CODE" ]]; then
+            [[ "$RELEASE_VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ ]]
+            (( RELEASE_VERSION_CODE > 10 ))
+            ./gradlew --no-daemon -PdevileyesReleaseVersionCode="$RELEASE_VERSION_CODE" :app:assembleRelease
+            cp app/build/outputs/apk/release/app-release-unsigned.apk pk011-input/release.apk
+            exit 0
+          fi
           cp app/build/outputs/apk/debug/app-debug.apk pk011-input/B-v10.apk
           ./gradlew --no-daemon -PdevileyesControlVersionCode=9 :app:assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk pk011-input/A-v9.apk
@@ -84,9 +97,10 @@ jobs:
         with:
           name: pk011-input-NOT-FOR-UPDATE
           path: candidate
-      - name: Sign and validate both APKs against the authorized certificate
+      - name: Sign and validate APKs against the authorized certificate
         shell: bash
         env:
+          RELEASE_VERSION_CODE: ${{ inputs.release_version_code }}
           KEYSTORE_B64: ${{ secrets.DEVILEYES_KEYSTORE_B64 }}
           STORE_PASSWORD: ${{ secrets.DEVILEYES_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.DEVILEYES_KEY_ALIAS }}
@@ -102,14 +116,21 @@ jobs:
           : "${KEY_PASSWORD:?Key password not configured}"
           [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9A-Fa-f]{64}$ ]]
           [[ "$PREVIOUS_VERSION_CODE" =~ ^[0-9]{1,9}$ ]]
-          (( 9 > 10#$PREVIOUS_VERSION_CODE ))
+          if [[ -n "$RELEASE_VERSION_CODE" ]]; then
+            [[ "$RELEASE_VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ ]]
+            (( RELEASE_VERSION_CODE > 10 && RELEASE_VERSION_CODE > 10#$PREVIOUS_VERSION_CODE ))
+            specs=("release:$RELEASE_VERSION_CODE")
+          else
+            (( 9 > 10#$PREVIOUS_VERSION_CODE ))
+            specs=(A-v9:9 B-v10:10)
+          fi
           tools="$ANDROID_HOME/build-tools/35.0.0"
           key="$(mktemp)"
           trap 'rm -f "$key"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
           mkdir -p signed
           printf 'commit=%s\nworkflow_run=%s\nprevious_versionCode=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$PREVIOUS_VERSION_CODE" > signed/identity.txt
-          for spec in A-v9:9 B-v10:10; do
+          for spec in "${specs[@]}"; do
             name="${spec%:*}"
             expected="${spec#*:}"
             "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
@@ -126,15 +147,15 @@ jobs:
             [[ "$version" == "$expected" ]]
             printf 'applicationId=%s\nversionCode=%s\ncertificateSHA256=%s\n' "$package" "$version" "${fingerprints[0]}" >> "signed/$name.signing-report.txt"
           done
-          (cd signed && sha256sum A-v9.apk B-v10.apk > SHA256SUMS)
+          (cd signed && sha256sum -- *.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: pk011-signed-pair-PENDING-UPDATE-TEST
+          name: ${{ inputs.release_version_code != '' && format('DEVILEYES-release-v{0}', inputs.release_version_code) || 'pk011-signed-pair-PENDING-UPDATE-TEST' }}
           path: signed/
           if-no-files-found: error
 
   verify-update:
-    if: github.event_name == 'workflow_dispatch' && inputs.sign_update == true
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_update == true && inputs.release_version_code == ''
     needs: sign-update
     runs-on: ubuntu-latest
     timeout-minutes: 20
