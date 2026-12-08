@@ -40,11 +40,14 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.devileyes.opticaldemo.game.FormulaPreview
-import io.github.devileyes.opticaldemo.game.GameWorld
+import io.github.devileyes.opticaldemo.game.VirtualSession
+import io.github.devileyes.opticaldemo.game.ResourceCues
+import io.github.devileyes.opticaldemo.game.SpellId
 import io.github.devileyes.opticaldemo.game.Principle
 
 class MainActivity : ComponentActivity() {
-    private var world = GameWorld().spawn("virtual-001")
+    private val session = VirtualSession()
+    private val world get() = session.world
     private val castMana = CastManaLedger()
     private val draft = FormulaPreview()
     private val clock = PuzzleClock()
@@ -61,40 +64,51 @@ class MainActivity : ComponentActivity() {
     private lateinit var playerBars: LinearLayout
     private lateinit var effectRows: LinearLayout
     private lateinit var effectScroll: ScrollView
-    private var regenAnchorMs = 0L
+    private var sessionAnchorMs: Long? = null
+    private fun advanceSession(now: Long) {
+        val anchor = sessionAnchorMs ?: return
+        val before = world
+        val previousEffects = before.selected?.activeEffects.orEmpty().map {
+            it.spellId to ((it.remainingMillis + 999L) / 1000L)
+        }
+        session.advance((now - anchor).coerceAtLeast(0L), clock.active)
+        sessionAnchorMs = now
+        rysminogScene.renderScene(session.scene)
+        val effects = world.selected?.activeEffects.orEmpty().map {
+            it.spellId to ((it.remainingMillis + 999L) / 1000L)
+        }
+        if (before.player != world.player || before.selected?.resources != world.selected?.resources ||
+            previousEffects != effects) renderHud()
+    }
     private val regenTick = object : Runnable {
         override fun run() {
             if (!foreground || !gameVisible) return
-            val now = SystemClock.elapsedRealtime()
-            if (clock.active || regenAnchorMs == 0L) regenAnchorMs = now
-            else {
-                val seconds = ((now - regenAnchorMs) / 1000L).coerceAtLeast(0L)
-                if (seconds > 0) {
-                    regenAnchorMs += seconds * 1000L
-                    val old = world.player.manaHalf
-                    val next = old.withCurrent(old.current + seconds.coerceAtMost(old.maximum.toLong()).toInt() * 2)
-                    if (next != old) {
-                        setPlayerMana(next)
-                        renderBars(playerBars, world.player)
-                    }
-                }
-            }
-            handler.postDelayed(this, 100L)
+            advanceSession(SystemClock.elapsedRealtime())
+            handler.postDelayed(this, 50L)
         }
     }
     private fun startManaRegen() {
-        regenAnchorMs = SystemClock.elapsedRealtime()
+        sessionAnchorMs = SystemClock.elapsedRealtime()
         handler.removeCallbacks(regenTick)
+        rysminogScene.renderScene(session.scene)
         if (foreground && gameVisible) handler.post(regenTick)
     }
     private val tick = object : Runnable {
         override fun run() {
             if (!foreground || !gameVisible || !clock.active) return
-            if (clock.finishIfDue(SystemClock.elapsedRealtime())) {
+            val now = SystemClock.elapsedRealtime()
+            advanceSession(now)
+            if (clock.finishIfDue(now)) {
                 val spell = draft.resolve()
                 formula.text = if (spell != null) getString(R.string.game_formula_found, spell.displayName, spell.manaCost) else getString(R.string.game_formula_unknown)
                 setPlayerMana(castMana.settle(world.player.manaHalf, spell != null))
-                regenAnchorMs = SystemClock.elapsedRealtime()
+                if (spell != null) {
+                    val before = world.player
+                    session.apply(spell.id)
+                    ResourceCues.forChange(before, world.player,
+                        spell.id == SpellId.FLOW || spell.id == SpellId.LEECH)?.let(resourceTint::showCue)
+                    rysminogScene.renderScene(session.scene)
+                }
                 draft.clear()
                 seal.clearTrace()
                 updateCastRing()
@@ -302,8 +316,10 @@ class MainActivity : ComponentActivity() {
 
     private fun pausePuzzle() {
         handler.removeCallbacks(regenTick)
-        regenAnchorMs = 0L
-        clock.pause(SystemClock.elapsedRealtime())
+        val now = SystemClock.elapsedRealtime()
+        advanceSession(now)
+        sessionAnchorMs = null
+        clock.pause(now)
         handler.removeCallbacks(tick)
         seal.endStroke()
         resourceTint.stopEffects()
@@ -342,6 +358,16 @@ class MainActivity : ComponentActivity() {
             cameraPermission.launch(Manifest.permission.CAMERA)
         } else cameraStatus.setText(R.string.game_camera_denied)
         renderDeviceControls()
+    }
+
+    private fun beginCast(principle: Principle, now: Long) {
+        seal.clearTrace()
+        draft.choose(principle)
+        clock.clear()
+        clock.start(now)
+        renderGame()
+        handler.removeCallbacks(tick)
+        handler.post(tick)
     }
 
     private fun updateCastRing() {
@@ -410,35 +436,41 @@ class MainActivity : ComponentActivity() {
         top.addView(effectScroll, LinearLayout.LayoutParams(-1, dp(24)))
         layout.addView(top)
         // The entire seal is an on-screen puzzle, independent of the preview.
-        seal = SealHud(this, draft, {
+        seal = SealHud(this, draft, { principle ->
             if (gameVisible && foreground) {
+                val now = SystemClock.elapsedRealtime()
+                advanceSession(now)
                 if (!clock.active && castMana.canPay(world.player.manaHalf, 4)) {
-                    seal.clearTrace()
                     setPlayerMana(castMana.pay(world.player.manaHalf, 4))
-                    draft.choose(it)
-                    clock.start(SystemClock.elapsedRealtime())
-                    regenAnchorMs = SystemClock.elapsedRealtime()
-                    renderGame()
-                    handler.removeCallbacks(tick)
-                    handler.post(tick)
-                } else if (clock.active && clock.progress(SystemClock.elapsedRealtime()) < 1f &&
-                    draft.principle != it) {
-                    // A change invalidates the formula; charging an invalid change is pending 03 review.
-                    draft.invalidateFormula()
+                    beginCast(principle, now)
+                } else if (clock.active && clock.progress(now) < 1f && draft.principle != principle) {
+                    if (!draft.hasActivatedElement) {
+                        castMana.restartPrinciple(world.player.manaHalf)?.let {
+                            setPlayerMana(it)
+                            beginCast(principle, now)
+                        }
+                    } else {
+                        // MVP-01 remains single-principle. No new billing rule for this invalid change.
+                        draft.invalidateFormula()
+                        seal.refresh()
+                    }
                 }
             }
-        }, {
-            if (clock.active && gameVisible && foreground && clock.progress(SystemClock.elapsedRealtime()) < 1f) {
-                if (draft.isClosure(it)) {
-                    draft.add(it)
-                } else if (draft.canAddPaidElement(it)) {
-                    if (castMana.canPay(world.player.manaHalf, 2) && draft.add(it)) {
+        }, { element ->
+            val now = SystemClock.elapsedRealtime()
+            if (clock.active && gameVisible && foreground && clock.progress(now) < 1f) {
+                advanceSession(now)
+                if (draft.isClosure(element)) {
+                    draft.add(element)
+                } else if (draft.canAddPaidElement(element)) {
+                    if (castMana.canPay(world.player.manaHalf, 2) && draft.add(element)) {
                         setPlayerMana(castMana.pay(world.player.manaHalf, 2))
                         renderBars(playerBars, world.player)
                     }
                 } else {
-                    draft.add(it)
+                    draft.add(element)
                 }
+                seal.refresh()
             }
         })
         val sealLayers = FrameLayout(this)
@@ -522,7 +554,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setPlayerMana(pool: Pool) {
-        world = world.copy(player = world.player.copy(manaHalf = pool))
+        session.setPlayerMana(pool)
     }
 
     private fun renderHud() {
