@@ -47,13 +47,14 @@ class SealHud(context: Context, private val draft: FormulaPreview,
         powers.forEachIndexed { i, power ->
             addView(Button(context).apply {
                 text = labels[i]
+                contentDescription = labels[i]
                 textSize = 10f
                 isAllCaps = false
                 minWidth = 0
                 minHeight = 0
                 setPadding(0, 0, 0, 0)
                 setBackgroundColor(Color.TRANSPARENT)
-                setTextColor(0xfff4dfae.toInt())
+                setTextColor(Color.TRANSPARENT)
                 setShadowLayer(2f, 0f, 1f, Color.BLACK)
                 setOnClickListener { onPrinciple(power) }
             })
@@ -61,6 +62,16 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     }
 
     private fun dp(value: Int): Float = resources.displayMetrics.density * value
+    // Bounds in the same 904x885 cropped artwork used by ornamentalHud (09).
+    // Top-left, top-right, bottom-left, bottom-right medallions.
+    private val medallionBounds = listOf(
+        intArrayOf(19, 44, 259, 294),
+        intArrayOf(645, 44, 885, 294),
+        intArrayOf(19, 580, 259, 848),
+        intArrayOf(645, 580, 885, 848)
+    )
+    private fun artScale(w: Int, h: Int): Float = min(w / 904f, h / 885f)
+    private fun glyphRadius(): Float = min(dp(20), side * .06f)
     private fun node(i: Int): PointF {
         val angle = -Math.PI / 2 + i * 2 * Math.PI / 5
         val radius = side * .29f
@@ -71,24 +82,27 @@ class SealHud(context: Context, private val draft: FormulaPreview,
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
         setMeasuredDimension(w, h)
-        val s = min(w, h)
+        val scale = artScale(w, h)
         for (i in 0 until childCount) {
+            val b = medallionBounds[i]
             getChildAt(i).measure(
-                MeasureSpec.makeMeasureSpec(min(dp(92).toInt(), s / 3), MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(min(dp(50).toInt(), s / 5), MeasureSpec.EXACTLY))
+                MeasureSpec.makeMeasureSpec(((b[2] - b[0]) * scale).toInt(), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(((b[3] - b[1]) * scale).toInt(), MeasureSpec.EXACTLY))
         }
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         side = min(width, height).toFloat()
         leftEdge = (width - side) / 2
         topEdge = (height - side) / 2
+        val scale = artScale(width, height)
+        val artLeft = (width - 904f * scale) / 2f
+        val artTop = (height - 885f * scale) / 2f
         for (i in 0 until childCount) {
             val child = getChildAt(i)
-            val cw = child.measuredWidth
-            val ch = child.measuredHeight
-            val x = (if (i % 2 == 0) leftEdge else leftEdge + side - cw).toInt()
-            val y = (if (i < 2) topEdge else topEdge + side - ch).toInt()
-            child.layout(x, y, x + cw, y + ch)
+            val b = medallionBounds[i]
+            val x = (artLeft + b[0] * scale).toInt()
+            val y = (artTop + b[1] * scale).toInt()
+            child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
         }
     }
     fun refresh() {
@@ -116,7 +130,7 @@ class SealHud(context: Context, private val draft: FormulaPreview,
         val point = PointF(x, y)
         val hit = elements.firstOrNull {
             val n = node(it.ordinal)
-            hypot((x - n.x).toDouble(), (y - n.y).toDouble()) <= min(dp(28), side * .095f)
+            hypot((x - n.x).toDouble(), (y - n.y).toDouble()) <= glyphRadius() + dp(5)
         }
         val prev = last
         if (hit != null && hit != inside) {
@@ -191,7 +205,7 @@ class SealHud(context: Context, private val draft: FormulaPreview,
         paint.style = Paint.Style.STROKE
         paint.color = gold
         paint.strokeWidth = dp(1)
-        canvas.drawRect(leftEdge + 1, topEdge + 1, leftEdge + side - 1, topEdge + side - 1, paint)
+        // The approved decorative frame already provides the outer border.
         canvas.drawCircle(cx, cy, side * .29f, paint)
         paint.strokeWidth = dp(3)
         paint.strokeCap = Paint.Cap.ROUND
@@ -209,7 +223,7 @@ class SealHud(context: Context, private val draft: FormulaPreview,
             paint.strokeWidth = dp(3)
             canvas.drawCircle(cx, cy, r, paint)
         }
-        val glyphRadius = min(dp(15), side * .045f)
+        val glyphRadius = glyphRadius()
         for (i in elements.indices) {
             val n = node(i)
             paint.color = Color.argb(150, 15, 20, 25)
