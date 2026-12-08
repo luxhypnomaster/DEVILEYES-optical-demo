@@ -107,8 +107,14 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     }
     fun refresh() {
         powers.forEachIndexed { i, power ->
-            getChildAt(i).alpha = if (draft.principle == null || draft.principle == power) 1f else .65f
-            getChildAt(i).isSelected = draft.principle == power
+            val child = getChildAt(i)
+            val chosen = draft.principle == power
+            child.isSelected = chosen
+            child.background = if (chosen) android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0x20ffe19b)
+                setStroke(dp(3).toInt().coerceAtLeast(1), 0xffffe19b.toInt())
+            } else null
         }
         invalidate()
     }
@@ -224,11 +230,19 @@ class SealHud(context: Context, private val draft: FormulaPreview,
             canvas.drawCircle(cx, cy, r, paint)
         }
         val glyphRadius = glyphRadius()
+        val activated = (draft.figures.flatten() + draft.current).toSet()
         for (i in elements.indices) {
             val n = node(i)
-            paint.color = Color.argb(150, 15, 20, 25)
+            val chosen = elements[i] in activated
+            paint.color = if (chosen) Color.argb(200, 65, 53, 28) else Color.argb(150, 15, 20, 25)
             paint.style = Paint.Style.FILL
             canvas.drawCircle(n.x, n.y, glyphRadius + dp(5), paint)
+            if (chosen) {
+                paint.style = Paint.Style.STROKE
+                paint.color = colors[i]
+                paint.strokeWidth = dp(3)
+                canvas.drawCircle(n.x, n.y, glyphRadius + dp(4), paint)
+            }
             paint.style = Paint.Style.STROKE
             paint.color = colors[i]
             paint.strokeWidth = dp(2)
