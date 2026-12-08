@@ -23,7 +23,7 @@ import kotlin.math.ceil
 /** Pure screen-space drawing. No access to camera pixels or hardware. */
 class SealHud(context: Context, private val draft: FormulaPreview,
               private val onPrinciple: (Principle) -> Unit,
-              private val onElement: (Element) -> Unit) : ViewGroup(context) {
+              private val onElement: (Element) -> Boolean) : ViewGroup(context) {
     private val gold = Color.rgb(204, 175, 111)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val powers = listOf(Principle.DEATH, Principle.LIGHT, Principle.DARKNESS, Principle.LIFE)
@@ -156,8 +156,8 @@ class SealHud(context: Context, private val draft: FormulaPreview,
             hypot((x - n.x).toDouble(), (y - n.y).toDouble()) <= glyphRadius() + dp(5)
         }
         val prev = last
-        if (hit != null && hit != inside) {
-            onElement(hit)
+        if (hit != null && hit != inside && onElement(hit)) {
+            // Only a committed screen visit changes the visual ink.
             inkColor = colors[hit.ordinal]
             ink = null
             lastMid = null

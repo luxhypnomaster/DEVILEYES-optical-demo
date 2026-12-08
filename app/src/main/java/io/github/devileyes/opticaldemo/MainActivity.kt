@@ -481,9 +481,9 @@ class MainActivity : ComponentActivity() {
             }
         }, { element ->
             val now = SystemClock.elapsedRealtime()
+            var accepted = false
             if (clock.active && gameVisible && foreground && clock.progress(now) < 1f) {
                 advanceSession(now)
-                var accepted = false
                 if (draft.isClosure(element)) {
                     accepted = draft.add(element)
                 } else if (draft.canAddPaidElement(element)) {
@@ -498,6 +498,7 @@ class MainActivity : ComponentActivity() {
                 if (accepted) acknowledge(InterfaceEvent.ELEMENT_ACCEPTED)
                 seal.refresh()
             }
+            accepted
         })
         seal.canCenterTap = {
             gameVisible && foreground && !clock.active && session.scene.phase == ScenePhase.ESSENCE_IDLE

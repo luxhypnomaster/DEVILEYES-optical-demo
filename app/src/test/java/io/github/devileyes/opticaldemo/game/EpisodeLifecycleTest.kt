@@ -122,4 +122,33 @@ class EpisodeLifecycleTest {
         assertTrue(clock.finishIfDue(96000L))
         assertFalse(clock.finishIfDue(96001L))
     }
+
+    @Test fun pausedModelDoesNotAcceptCatalogTransactionOrAdvanceScene() {
+        val s = ready()
+        val before = s.world
+        val scene = s.scene
+        s.pause()
+        s.apply(SpellId.MIRROR)
+        s.advance(20000L, false)
+        assertEquals(before, s.world)
+        assertEquals(scene, s.scene)
+        s.resume()
+        s.apply(SpellId.MIRROR)
+        assertEquals(5, s.world.player.shield.current)
+    }
+    @Test fun largeAndSmallTimeStepsProduceSameNextEpisode() {
+        val a = ready()
+        val b = ready()
+        for (s in listOf(a, b)) {
+            finishEntity(s)
+            s.advance(6000L, true)
+            assertTrue(s.tryAbsorb())
+        }
+        a.advance(4500L, true)
+        repeat(45) { b.advance(100L, true) }
+        assertEquals(a.episode, b.episode)
+        assertEquals(a.activeMs, b.activeMs)
+        assertEquals(a.scene, b.scene)
+        assertEquals(a.world, b.world)
+    }
 }
