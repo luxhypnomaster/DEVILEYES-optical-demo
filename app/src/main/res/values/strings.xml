@@ -2,10 +2,9 @@
     <string name="app_name">DEVILEYES</string>
     <string name="game_entity">Виртуальный Рысьминог · HP %1$d · щит %2$d</string>
     <string name="game_resources">HP %1$d/%2$d · Мана %3$d/%4$d · Щит %5$d</string>
-    <string name="game_formula_found">Предпросмотр: %1$s · стоимость %2$d</string>
+    <string name="game_formula_found">Результат виртуальной формулы: %1$s · стоимость %2$d</string>
     <string name="game_formula_unknown">Формула не распознана</string>
-    <string name="game_formula_help">Выберите принцип и пять узлов. Замкните фигуру. Эффекты выключены.</string>
-    <string name="game_close_figure">Замкнуть фигуру</string>
+    <string name="game_formula_help">Выберите принцип и проведите пальцем или стилусом через узлы.</string>
     <string name="game_clear_formula">Очистить</string>
     <string name="game_camera_background">Пассивный фон камеры</string>
     <string name="game_camera_off">Камера выключена · виртуальный экран</string>
@@ -17,4 +16,9 @@
     <string name="game_camera_disable">Выключить фон</string>
     <string name="game_lamp_enable">Фонарик: вкл.</string>
     <string name="game_lamp_disable">Фонарик: выкл.</string>
+    <string name="game_formula_drawing">Нарисуйте виртуальную фигуру</string>
+    <string name="game_menu">Меню</string>
+    <string name="game_start">Начать игру</string>
+    <string name="game_resume">Вернуться в игру</string>
+    <string name="game_exit">Выход</string>
 </resources>

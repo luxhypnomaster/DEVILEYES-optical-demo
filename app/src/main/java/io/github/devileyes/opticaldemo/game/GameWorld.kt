@@ -30,41 +30,41 @@ data class GameWorld(
     }
 }
 
-/**
- * Screen-only formula preview, NOT the cast engine. Boundaries are explicit:
- * five distinct touches, then a separate close command. No resource changes,
- * game effects, timer, camera or device actions.
- */
+/** Screen-only puzzle session. No hardware commands or world effects. */
 class FormulaPreview {
     var principle: Principle? = null
         private set
     private val finished = mutableListOf<List<Element>>()
     private val pending = mutableListOf<Element>()
+    private var invalid = false
     val current: List<Element> get() = pending.toList()
     val figures: List<List<Element>> get() = finished.map { it.toList() }
-    val complete: Boolean get() = pending.isEmpty() && finished.isNotEmpty()
-
+    val complete: Boolean get() = !invalid && pending.isEmpty() && finished.isNotEmpty()
+    val active: Boolean get() = principle != null
     fun choose(value: Principle) {
+        clear()
         principle = value
-        finished.clear()
-        pending.clear()
     }
     fun clear() {
         principle = null
         finished.clear()
         pending.clear()
+        invalid = false
     }
     fun add(value: Element): Boolean {
-        if (principle == null || finished.size >= 2 ||
-            pending.size >= 5 || value in pending) return false
+        if (!active) return false
+        if (finished.size >= 2) { invalid = true; return false }
+        if (pending.size == 5 && value == pending.first()) {
+            finished.add(pending.toList() + value)
+            pending.clear()
+            return true
+        }
+        if (value == pending.lastOrNull()) return false
+        if (pending.size >= 5 || value in pending) {
+            invalid = true
+            return false
+        }
         pending.add(value)
-        return true
-    }
-    fun close(): Boolean {
-        if (pending.size != 5 || finished.size >= 2) return false
-        val closed = pending.toList() + pending.first()
-        finished.add(closed)
-        pending.clear()
         return true
     }
     fun resolve(): SpellDefinition? {

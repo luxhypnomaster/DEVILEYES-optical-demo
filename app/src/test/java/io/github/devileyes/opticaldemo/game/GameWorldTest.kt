@@ -25,34 +25,46 @@ class GameWorldTest {
         assertEquals(49, Pool(56, 56).withCurrent(49).current)
     }
 
-    @Test fun formulaPreviewReusesCatalogWithoutChangingResources() {
+    @Test fun naturalClosureAndTwoFigures() {
         val model = GameWorld().spawn("fiction-1")
         val preview = FormulaPreview()
         assertFalse(preview.add(Element.AETHER))
         preview.choose(Principle.LIGHT)
-        assertFalse(preview.close())
         Element.values().forEach { assertTrue(preview.add(it)) }
-        assertFalse(preview.add(Element.AETHER))
-        assertTrue(preview.close())
-        assertEquals(SpellId.MIRROR, preview.resolve()?.id)
-        for (i in listOf(0, 2, 4, 1, 3)) {
-            assertTrue(preview.add(Element.values()[i]))
-        }
         assertNull(preview.resolve())
-        assertTrue(preview.close())
+        assertTrue(preview.add(Element.AETHER))
+        assertEquals(SpellId.MIRROR, preview.resolve()?.id)
+        for (i in listOf(0, 2, 4, 1, 3, 0)) assertTrue(preview.add(Element.values()[i]))
         assertEquals(SpellId.EXORCISM, preview.resolve()?.id)
-        assertFalse(preview.add(Element.AETHER))
         assertEquals(56, model.player.manaHalf.current)
         preview.clear()
         assertNull(preview.resolve())
-        assertTrue(preview.figures.isEmpty())
+    }
+
+    @Test fun earlyRepeatInvalidatesFormula() {
+        val preview = FormulaPreview()
+        preview.choose(Principle.LIFE)
+        for (i in listOf(0, 1, 0, 2, 3, 4, 0)) preview.add(Element.values()[i])
+        assertNull(preview.resolve())
     }
 
     @Test fun malformedOrderIsNotAFormula() {
         val preview = FormulaPreview()
         preview.choose(Principle.LIFE)
-        for (i in listOf(0, 1, 2, 4, 3)) preview.add(Element.values()[i])
-        assertTrue(preview.close())
+        for (i in listOf(0, 1, 2, 4, 3, 0)) preview.add(Element.values()[i])
         assertNull(preview.resolve())
+    }
+
+    @Test fun singleDeadlineAndPause() {
+        val clock = PuzzleClock()
+        clock.start(100)
+        clock.start(1000)
+        assertFalse(clock.finishIfDue(5099))
+        clock.pause(3100)
+        assertFalse(clock.finishIfDue(10000))
+        clock.resume(10000)
+        assertFalse(clock.finishIfDue(11999))
+        assertTrue(clock.finishIfDue(12000))
+        assertFalse(clock.finishIfDue(12001))
     }
 }

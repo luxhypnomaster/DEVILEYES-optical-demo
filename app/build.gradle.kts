@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.devileyes.opticaldemo"
         minSdk = 23
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1-review"
+        versionCode = 3
+        versionName = "0.1.2-review"
     }
 
     compileOptions {

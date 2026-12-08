@@ -4,6 +4,11 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.activity.OnBackPressedCallback
+import io.github.devileyes.opticaldemo.game.PuzzleClock
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
@@ -25,6 +30,32 @@ import io.github.devileyes.opticaldemo.game.GameWorld
 class MainActivity : ComponentActivity() {
     private val world = GameWorld().spawn("virtual-001")
     private val draft = FormulaPreview()
+    private val clock = PuzzleClock()
+    private val handler = Handler(Looper.getMainLooper())
+    private var gameVisible = false
+    private var sessionStarted = false
+    private var permissionAsked = false
+    private lateinit var gameLayout: LinearLayout
+    private lateinit var menuLayout: LinearLayout
+    private lateinit var startButton: Button
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!foreground || !gameVisible || !clock.active) return
+            if (clock.finishIfDue(SystemClock.elapsedRealtime())) {
+                val spell = draft.resolve()
+                formula.text = if (spell != null) getString(R.string.game_formula_found, spell.displayName, spell.manaCost) else getString(R.string.game_formula_unknown)
+                draft.clear()
+                seal.endStroke()
+                seal.progress = 0f
+                seal.resultColor = if (spell != null) 0xffe0c782.toInt() else 0xffa38c86.toInt()
+                seal.refresh()
+            } else {
+                seal.progress = clock.progress(SystemClock.elapsedRealtime())
+                seal.invalidate()
+                handler.postDelayed(this, 16L)
+            }
+        }
+    }
     private lateinit var previewView: PreviewView
     private lateinit var seal: SealHud
     private lateinit var formula: TextView
@@ -42,7 +73,7 @@ class MainActivity : ComponentActivity() {
     private val cameraPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        cameraWanted = granted
+        cameraWanted = granted && gameVisible
         cameraStatus.setText(if (granted) R.string.game_camera_starting else R.string.game_camera_denied)
         if (granted) connectPreview()
         renderDeviceControls()
@@ -53,18 +84,28 @@ class MainActivity : ComponentActivity() {
         buildScreen()
         renderGame()
         renderDeviceControls()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (gameVisible) showMenu() else finish()
+            }
+        })
     }
 
     override fun onResume() {
         super.onResume()
         foreground = true
-        connectPreview()
+        if (gameVisible) {
+            clock.resume(SystemClock.elapsedRealtime())
+            handler.removeCallbacks(tick)
+            handler.post(tick)
+            connectPreview()
+        }
         renderDeviceControls()
     }
 
     override fun onPause() {
         foreground = false
-        cameraWanted = false
+        pausePuzzle()
         releasePreview()
         cameraStatus.setText(R.string.game_camera_off)
         renderDeviceControls()
@@ -80,12 +121,13 @@ class MainActivity : ComponentActivity() {
         ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     private fun togglePreview() {
-        if (!foreground) return
+        if (!foreground || !gameVisible) return
         if (cameraWanted) {
             cameraWanted = false
             releasePreview()
             cameraStatus.setText(R.string.game_camera_off)
         } else if (!hasPermission()) {
+            permissionAsked = true
             cameraPermission.launch(Manifest.permission.CAMERA)
         } else {
             cameraWanted = true
@@ -95,7 +137,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun connectPreview() {
-        if (!foreground || !cameraWanted || !hasPermission() || camera != null) return
+        if (!foreground || !gameVisible || !cameraWanted || !hasPermission() || camera != null) return
         val p = provider
         if (p == null) {
             if (loading) return
@@ -142,7 +184,7 @@ class MainActivity : ComponentActivity() {
     // Only the explicit, independent flashlight button invokes this method.
     private fun toggleLamp() {
         val bound = camera ?: return
-        if (!foreground || !bound.cameraInfo.hasFlashUnit() || lampPending) return
+        if (!foreground || !gameVisible || !bound.cameraInfo.hasFlashUnit() || lampPending) return
         val next = bound.cameraInfo.torchState.value != androidx.camera.core.TorchState.ON
         lampPending = true
         renderDeviceControls()
@@ -189,21 +231,50 @@ class MainActivity : ComponentActivity() {
 
     private fun renderDeviceControls() {
         cameraButton.setText(if (cameraWanted) R.string.game_camera_disable else R.string.game_camera_enable)
-        cameraButton.isEnabled = foreground
+        cameraButton.isEnabled = foreground && gameVisible
         val bound = camera
-        lampButton.isEnabled = foreground && !lampPending && bound?.cameraInfo?.hasFlashUnit() == true
+        lampButton.isEnabled = foreground && gameVisible && !lampPending && bound?.cameraInfo?.hasFlashUnit() == true
         lampButton.setText(if (bound?.cameraInfo?.torchState?.value == androidx.camera.core.TorchState.ON)
             R.string.game_lamp_disable else R.string.game_lamp_enable)
     }
 
+    private fun pausePuzzle() {
+        clock.pause(SystemClock.elapsedRealtime())
+        handler.removeCallbacks(tick)
+        seal.endStroke()
+    }
+
+    private fun showMenu() {
+        gameVisible = false
+        pausePuzzle()
+        releasePreview()
+        gameLayout.visibility = View.GONE
+        menuLayout.visibility = View.VISIBLE
+        startButton.setText(if (sessionStarted) R.string.game_resume else R.string.game_start)
+        renderDeviceControls()
+    }
+
+    private fun enterGame() {
+        sessionStarted = true
+        gameVisible = true
+        menuLayout.visibility = View.GONE
+        gameLayout.visibility = View.VISIBLE
+        clock.resume(SystemClock.elapsedRealtime())
+        handler.removeCallbacks(tick)
+        handler.post(tick)
+        if (hasPermission()) {
+            cameraWanted = true
+            connectPreview()
+        } else if (!permissionAsked) {
+            permissionAsked = true
+            cameraPermission.launch(Manifest.permission.CAMERA)
+        } else cameraStatus.setText(R.string.game_camera_denied)
+        renderDeviceControls()
+    }
+
     private fun renderGame() {
         seal.refresh()
-        val spell = draft.resolve()
-        formula.text = when {
-            spell != null -> getString(R.string.game_formula_found, spell.displayName, spell.manaCost)
-            draft.complete -> getString(R.string.game_formula_unknown)
-            else -> getString(R.string.game_formula_help)
-        }
+        formula.setText(if (clock.active) R.string.game_formula_drawing else R.string.game_formula_help)
     }
 
     private fun buildScreen() {
@@ -216,6 +287,7 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(previewView, FrameLayout.LayoutParams(-1, -1))
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        gameLayout = layout
         root.addView(layout, FrameLayout.LayoutParams(-1, -1))
         ViewCompat.setOnApplyWindowInsetsListener(layout) { view, windowInsets ->
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or
@@ -242,8 +314,20 @@ class MainActivity : ComponentActivity() {
         }
         layout.addView(top)
         // The entire seal is an on-screen puzzle, independent of the preview.
-        seal = SealHud(this, draft, { draft.choose(it); renderGame() },
-            { draft.add(it); renderGame() })
+        seal = SealHud(this, draft, {
+            if (!clock.active && gameVisible && foreground) {
+                seal.clearTrace()
+                draft.choose(it)
+                clock.start(SystemClock.elapsedRealtime())
+                renderGame()
+                handler.removeCallbacks(tick)
+                handler.post(tick)
+            }
+        }, {
+            if (clock.active && gameVisible && foreground && clock.progress(SystemClock.elapsedRealtime()) < 1f) {
+                draft.add(it)
+            }
+        })
         layout.addView(seal, LinearLayout.LayoutParams(-1, 0, 1f))
         val player = world.player
         layout.addView(label().apply {
@@ -253,9 +337,9 @@ class MainActivity : ComponentActivity() {
         formula = label()
         layout.addView(formula)
         val puzzleControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        puzzleControls.addView(control(R.string.game_close_figure) { draft.close(); renderGame() },
+        puzzleControls.addView(control(R.string.game_menu) { showMenu() },
             LinearLayout.LayoutParams(0, -2, 1f))
-        puzzleControls.addView(control(R.string.game_clear_formula) { draft.clear(); renderGame() },
+        puzzleControls.addView(control(R.string.game_clear_formula) { clock.clear(); handler.removeCallbacks(tick); draft.clear(); seal.progress = 0f; seal.clearTrace(); renderGame() },
             LinearLayout.LayoutParams(0, -2, 1f))
         layout.addView(puzzleControls)
         cameraStatus = label().apply { setText(R.string.game_camera_off) }
@@ -266,6 +350,18 @@ class MainActivity : ComponentActivity() {
         deviceControls.addView(cameraButton, LinearLayout.LayoutParams(0, -2, 1f))
         deviceControls.addView(lampButton, LinearLayout.LayoutParams(0, -2, 1f))
         layout.addView(deviceControls)
+        menuLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setBackgroundColor(Color.rgb(13, 20, 29))
+        }
+        menuLayout.addView(label().apply { text = getString(R.string.app_name); textSize = 28f })
+        startButton = control(R.string.game_start) { enterGame() }
+        menuLayout.addView(startButton, LinearLayout.LayoutParams(-1, -2))
+        menuLayout.addView(control(R.string.game_exit) { finish() }, LinearLayout.LayoutParams(-1, -2))
+        root.addView(menuLayout, FrameLayout.LayoutParams(-1, -1))
+        gameLayout.visibility = View.GONE
         setContentView(root)
     }
 
