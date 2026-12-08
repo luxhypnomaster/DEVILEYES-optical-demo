@@ -6,7 +6,15 @@ data class Pool(val current: Int, val maximum: Int) {
     fun withCurrent(value: Int): Pool = copy(current = value.coerceIn(0, maximum))
 }
 data class Resources(val health: Pool, val manaHalf: Pool, val shield: Pool)
-data class Creature(val id: String, val resources: Resources) {
+/** Read-only snapshot for an existing virtual spell effect; no activation or expiry logic. */
+data class ActiveEffectStatus(val spellId: SpellId, val remainingMillis: Long) {
+    init { require(remainingMillis >= 0L) }
+}
+data class Creature(
+    val id: String,
+    val resources: Resources,
+    val activeEffects: List<ActiveEffectStatus> = emptyList()
+) {
     init { require(id.isNotBlank()) }
 }
 data class GameWorld(
