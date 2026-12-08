@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       sign_update:
-        description: 'Sign update with the authorized persistent key (protected environment)'
+        description: 'PK-011: build, sign and test control APKs 9 and 10 using the owner-authorized key'
         type: boolean
         default: false
 
@@ -39,17 +39,39 @@ jobs:
             app/build/test-results/testDebugUnitTest/
             app/build/reports/lint-results-debug.xml
           if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
+      - name: Diagnostic APK only (not an update)
+        if: github.event_name != 'workflow_dispatch' || inputs.sign_update != true
+        uses: actions/upload-artifact@v4
         with:
-          name: optical-demo-debug-apk
+          name: debug-ci-NOT-FOR-UPDATE
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Assemble two consecutive control inputs
+        if: github.event_name == 'workflow_dispatch' && inputs.sign_update == true && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/mvp01-1-game-shell')
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pk011-input
+          cp app/build/outputs/apk/debug/app-debug.apk pk011-input/B-v10.apk
+          ./gradlew --no-daemon -PdevileyesControlVersionCode=9 :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk pk011-input/A-v9.apk
+      - name: Upload signing inputs (not for installation)
+        if: github.event_name == 'workflow_dispatch' && inputs.sign_update == true && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/mvp01-1-game-shell')
+        uses: actions/upload-artifact@v4
+        with:
+          name: pk011-input-NOT-FOR-UPDATE
+          path: pk011-input/
+          if-no-files-found: error
+          retention-days: 3
 
   sign-update:
     if: github.event_name == 'workflow_dispatch' && inputs.sign_update == true && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/mvp01-1-game-shell')
     needs: build
     runs-on: ubuntu-latest
     environment: devileyes-update-signing
+    concurrency:
+      group: devileyes-update-signing
+      cancel-in-progress: false
     steps:
       - uses: actions/setup-java@v4
         with:
@@ -60,9 +82,9 @@ jobs:
           packages: 'platforms;android-35 build-tools;35.0.0'
       - uses: actions/download-artifact@v4
         with:
-          name: optical-demo-debug-apk
+          name: pk011-input-NOT-FOR-UPDATE
           path: candidate
-      - name: Verify update identity and sign with authorized key
+      - name: Sign and validate both APKs against the authorized certificate
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.DEVILEYES_KEYSTORE_B64 }}
@@ -79,29 +101,72 @@ jobs:
           : "${KEY_ALIAS:?Key alias not configured}"
           : "${KEY_PASSWORD:?Key password not configured}"
           [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9A-Fa-f]{64}$ ]]
-          [[ "$PREVIOUS_VERSION_CODE" =~ ^[0-9]+$ ]]
+          [[ "$PREVIOUS_VERSION_CODE" =~ ^[0-9]{1,9}$ ]]
+          (( 9 > 10#$PREVIOUS_VERSION_CODE ))
           tools="$ANDROID_HOME/build-tools/35.0.0"
           key="$(mktemp)"
           trap 'rm -f "$key"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
-          mkdir -p verified
-          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
-            --out verified/DEVILEYES-update.apk candidate/app-debug.apk
-          "$tools/apksigner" verify --verbose --print-certs verified/DEVILEYES-update.apk > verified/signing-report.txt
-          mapfile -t fingerprints < <(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' verified/signing-report.txt)
-          [[ "${#fingerprints[@]}" == 1 ]]
-          [[ "${fingerprints[0],,}" == "${EXPECTED_CERT_SHA256,,}" ]]
-          badging="$("$tools/aapt" dump badging verified/DEVILEYES-update.apk)"
-          package="$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
-          version="$(printf '%s\n' "$badging" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")"
-          [[ "$package" == "io.github.devileyes.opticaldemo" ]]
-          [[ "$version" =~ ^[0-9]+$ ]]
-          (( 10#$version > 10#$PREVIOUS_VERSION_CODE ))
-          printf 'applicationId=%s\nversionCode=%s\n' "$package" "$version" >> verified/signing-report.txt
-          sha256sum verified/DEVILEYES-update.apk >> verified/signing-report.txt
+          mkdir -p signed
+          printf 'commit=%s\nworkflow_run=%s\nprevious_versionCode=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$PREVIOUS_VERSION_CODE" > signed/identity.txt
+          for spec in A-v9:9 B-v10:10; do
+            name="${spec%:*}"
+            expected="${spec#*:}"
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+              --out "signed/$name.apk" "candidate/$name.apk"
+            "$tools/apksigner" verify --verbose --print-certs "signed/$name.apk" > "signed/$name.signing-report.txt"
+            mapfile -t fingerprints < <(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' "signed/$name.signing-report.txt")
+            [[ "${#fingerprints[@]}" == 1 ]]
+            [[ "${fingerprints[0],,}" == "${EXPECTED_CERT_SHA256,,}" ]]
+            badging="$("$tools/aapt" dump badging "signed/$name.apk")"
+            package="$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+            version="$(printf '%s\n' "$badging" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")"
+            [[ "$package" == "io.github.devileyes.opticaldemo" ]]
+            [[ "$version" == "$expected" ]]
+            printf 'applicationId=%s\nversionCode=%s\ncertificateSHA256=%s\n' "$package" "$version" "${fingerprints[0]}" >> "signed/$name.signing-report.txt"
+          done
+          (cd signed && sha256sum A-v9.apk B-v10.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
+          name: pk011-signed-pair-PENDING-UPDATE-TEST
+          path: signed/
+          if-no-files-found: error
+
+  verify-update:
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_update == true
+    needs: sign-update
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools emulator system-images;android-35;google_apis;x86_64'
+      - uses: actions/download-artifact@v4
+        with:
+          name: pk011-signed-pair-PENDING-UPDATE-TEST
+          path: signed
+      - name: Test stock Android update on a fresh isolated emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd signed && sha256sum -c SHA256SUMS)
+          test -c /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          echo no | avdmanager create avd --force -n pk011 -k 'system-images;android-35;google_apis;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -avd pk011 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/pk011-emulator.log" 2>&1 &
+          export ANDROID_SERIAL=emulator-5554
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          timeout 300 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          bash scripts/check_pk011_update.sh signed/A-v9.apk signed/B-v10.apk | tee signed/update-test.txt
+      - name: Publish verified control pair and evidence
+        uses: actions/upload-artifact@v4
+        with:
           name: DEVILEYES-update-verified
-          path: verified/
+          path: signed/
           if-no-files-found: error

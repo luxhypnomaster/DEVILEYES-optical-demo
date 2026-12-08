@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// PK-011: the protected control run builds A at 9 and B at 10.
+val controlVersion = providers.gradleProperty("devileyesControlVersionCode").map { raw ->
+    raw.toInt().also { require(it == 9 || it == 10) }
+}.orElse(10)
+
 android {
     namespace = "io.github.devileyes.opticaldemo"
     compileSdk = 35
@@ -11,8 +16,8 @@ android {
         applicationId = "io.github.devileyes.opticaldemo"
         minSdk = 23
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.1.7-review"
+        versionCode = controlVersion.get()
+        versionName = "0.1.8-signing-review"
     }
 
     compileOptions {
