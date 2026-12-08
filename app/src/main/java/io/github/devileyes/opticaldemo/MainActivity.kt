@@ -14,6 +14,7 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import io.github.devileyes.opticaldemo.game.Pool
+import io.github.devileyes.opticaldemo.game.CastManaLedger
 import io.github.devileyes.opticaldemo.game.Resources
 import io.github.devileyes.opticaldemo.game.ActiveEffectStatus
 import io.github.devileyes.opticaldemo.game.SpellCatalog
@@ -43,7 +44,8 @@ import io.github.devileyes.opticaldemo.game.GameWorld
 import io.github.devileyes.opticaldemo.game.Principle
 
 class MainActivity : ComponentActivity() {
-    private val world = GameWorld().spawn("virtual-001")
+    private var world = GameWorld().spawn("virtual-001")
+    private val castMana = CastManaLedger()
     private val draft = FormulaPreview()
     private val clock = PuzzleClock()
     private val handler = Handler(Looper.getMainLooper())
@@ -65,8 +67,9 @@ class MainActivity : ComponentActivity() {
             if (clock.finishIfDue(SystemClock.elapsedRealtime())) {
                 val spell = draft.resolve()
                 formula.text = if (spell != null) getString(R.string.game_formula_found, spell.displayName, spell.manaCost) else getString(R.string.game_formula_unknown)
+                setPlayerMana(castMana.settle(world.player.manaHalf, spell != null))
                 draft.clear()
-                seal.endStroke()
+                seal.clearTrace()
                 updateCastRing()
                 seal.resultColor = if (spell != null) 0xffe0c782.toInt() else 0xffa38c86.toInt()
                 seal.refresh()
@@ -377,17 +380,33 @@ class MainActivity : ComponentActivity() {
         layout.addView(top)
         // The entire seal is an on-screen puzzle, independent of the preview.
         seal = SealHud(this, draft, {
-            if (!clock.active && gameVisible && foreground) {
-                seal.clearTrace()
-                draft.choose(it)
-                clock.start(SystemClock.elapsedRealtime())
-                renderGame()
-                handler.removeCallbacks(tick)
-                handler.post(tick)
+            if (gameVisible && foreground) {
+                if (!clock.active && castMana.canPay(world.player.manaHalf, 4)) {
+                    seal.clearTrace()
+                    setPlayerMana(castMana.pay(world.player.manaHalf, 4))
+                    draft.choose(it)
+                    clock.start(SystemClock.elapsedRealtime())
+                    renderGame()
+                    handler.removeCallbacks(tick)
+                    handler.post(tick)
+                } else if (clock.active && clock.progress(SystemClock.elapsedRealtime()) < 1f &&
+                    draft.principle != it) {
+                    // A change invalidates the formula; charging an invalid change is pending 03 review.
+                    draft.invalidateFormula()
+                }
             }
         }, {
             if (clock.active && gameVisible && foreground && clock.progress(SystemClock.elapsedRealtime()) < 1f) {
-                draft.add(it)
+                if (draft.isClosure(it)) {
+                    draft.add(it)
+                } else if (draft.canAddPaidElement(it)) {
+                    if (castMana.canPay(world.player.manaHalf, 2) && draft.add(it)) {
+                        setPlayerMana(castMana.pay(world.player.manaHalf, 2))
+                        renderBars(playerBars, world.player)
+                    }
+                } else {
+                    draft.add(it)
+                }
             }
         })
         val sealLayers = FrameLayout(this)
@@ -468,6 +487,10 @@ class MainActivity : ComponentActivity() {
         canvas.clipPath(circle)
         canvas.drawBitmap(source, -400f, -1463f, null)
         return result
+    }
+
+    private fun setPlayerMana(pool: Pool) {
+        world = world.copy(player = world.player.copy(manaHalf = pool))
     }
 
     private fun renderHud() {
