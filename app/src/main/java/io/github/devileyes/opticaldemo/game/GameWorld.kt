@@ -49,6 +49,7 @@ class FormulaPreview {
     val figures: List<List<Element>> get() = finished.map { it.toList() }
     val complete: Boolean get() = !invalid && pending.isEmpty() && finished.isNotEmpty()
     val active: Boolean get() = principle != null
+    val hasActivatedElement: Boolean get() = pending.isNotEmpty() || finished.isNotEmpty()
     fun invalidateFormula() { if (active) invalid = true }
     fun isClosure(value: Element): Boolean = pending.size == 5 && value == pending.first()
     fun canAddPaidElement(value: Element): Boolean = active && finished.size < 2 &&
