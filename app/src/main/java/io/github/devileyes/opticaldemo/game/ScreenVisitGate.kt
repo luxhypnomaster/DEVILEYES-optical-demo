@@ -4,6 +4,10 @@ package io.github.devileyes.opticaldemo.game
  * No timing, coordinate, accounting or catalog rules are owned here.
  */
 class ScreenVisitGate {
+    companion object {
+        fun isNewPrinciple(selected: Principle?, requested: Principle): Boolean = selected != requested
+    }
+
     private var inside: Element? = null
     private var lastAccepted: Element? = null
     private var departedInStroke = false

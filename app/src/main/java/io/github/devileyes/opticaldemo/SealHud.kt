@@ -67,7 +67,9 @@ class SealHud(context: Context, private val draft: FormulaPreview,
                 setBackgroundColor(Color.TRANSPARENT)
                 setTextColor(Color.TRANSPARENT)
                 setShadowLayer(2f, 0f, 1f, Color.BLACK)
-                setOnClickListener { if (draft.principle != power) onPrinciple(power) }
+                setOnClickListener {
+                    if (ScreenVisitGate.isNewPrinciple(draft.principle, power)) onPrinciple(power)
+                }
             })
         }
     }

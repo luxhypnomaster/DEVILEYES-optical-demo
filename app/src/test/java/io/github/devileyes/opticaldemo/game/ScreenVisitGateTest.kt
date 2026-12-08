@@ -132,4 +132,33 @@ class ScreenVisitGateTest {
         gate.resetAttempt()
         assertTrue(gate.sample(a, false) { true })
     }
+
+    @Test fun repeatedPrincipleSelectionDoesNotDispatchNewCast() {
+        for (p in Principle.values()) {
+            assertTrue(ScreenVisitGate.isNewPrinciple(null, p))
+            assertFalse(ScreenVisitGate.isNewPrinciple(p, p))
+            for (other in Principle.values().filter { it != p })
+                assertTrue(ScreenVisitGate.isNewPrinciple(p, other))
+        }
+    }
+
+    @Test fun separateSharedStartRequiresDeliberateReentryNotRetouch() {
+        for (p in Principle.values()) {
+            val input = Input(p)
+            input.path(path(0, 1))
+            val a = Element.values()[0]
+            val before = input.pool
+            val rings = VisitRings.count(input.draft, a)
+            val acks = input.acknowledgements
+            input.gate.endStroke()
+            assertFalse(input.sample(a))
+            assertEquals(before, input.pool)
+            assertEquals(rings, VisitRings.count(input.draft, a))
+            assertEquals(acks, input.acknowledgements)
+            assertFalse(input.sample(null))
+            assertTrue(input.sample(a))
+            input.path(path(0, 2).drop(1), separate = true)
+            input.assertDouble()
+        }
+    }
 }
