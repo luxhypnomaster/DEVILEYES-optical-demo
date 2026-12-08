@@ -34,7 +34,7 @@ def main():
 
     if adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
         raise SystemExit("Not a virtual Android device")
-    if adb("shell", "pm", "path", PACKAGE).strip():
+    if "package:" + PACKAGE in adb("shell", "pm", "list", "packages", PACKAGE).splitlines():
         raise SystemExit("Existing app detected; refuse to touch its data")
 
     def snapshot(label=None, expected=None):
