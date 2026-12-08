@@ -13,6 +13,7 @@ import android.widget.Button
 import io.github.devileyes.opticaldemo.game.Element
 import io.github.devileyes.opticaldemo.game.FormulaPreview
 import io.github.devileyes.opticaldemo.game.VisitRings
+import io.github.devileyes.opticaldemo.game.ScreenVisitGate
 import io.github.devileyes.opticaldemo.game.Principle
 import kotlin.math.cos
 import kotlin.math.sin
@@ -36,7 +37,7 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     private var leftEdge = 0f
     private var topEdge = 0f
     private var pointer = -1
-    private var inside: Element? = null
+    private val visitGate = ScreenVisitGate()
     private var last: PointF? = null
     private var lastMid: PointF? = null
     private var ink: Path? = null
@@ -66,7 +67,7 @@ class SealHud(context: Context, private val draft: FormulaPreview,
                 setBackgroundColor(Color.TRANSPARENT)
                 setTextColor(Color.TRANSPARENT)
                 setShadowLayer(2f, 0f, 1f, Color.BLACK)
-                setOnClickListener { onPrinciple(power) }
+                setOnClickListener { if (draft.principle != power) onPrinciple(power) }
             })
         }
     }
@@ -136,6 +137,7 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     }
     fun clearTrace() {
         paths.clear()
+        visitGate.resetAttempt()
         endStroke()
         resultColor = null
         invalidate()
@@ -143,7 +145,7 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     fun endStroke() {
         centerTap = false
         pointer = -1
-        inside = null
+        visitGate.endStroke()
         last = null
         lastMid = null
         ink = null
@@ -156,13 +158,13 @@ class SealHud(context: Context, private val draft: FormulaPreview,
             hypot((x - n.x).toDouble(), (y - n.y).toDouble()) <= glyphRadius() + dp(5)
         }
         val prev = last
-        if (hit != null && hit != inside && onElement(hit)) {
+        val mayStartSecond = draft.figures.size == 1 && draft.current.isEmpty()
+        if (visitGate.sample(hit, mayStartSecond, onElement) && hit != null) {
             // Only a committed screen visit changes the visual ink.
             inkColor = colors[hit.ordinal]
             ink = null
             lastMid = null
         }
-        inside = hit
         if (ink == null) {
             if (paths.size >= 512) paths.removeAt(0)
             ink = Path().apply { moveTo(prev?.x ?: x, prev?.y ?: y) }
