@@ -61,6 +61,32 @@ class MainActivity : ComponentActivity() {
     private lateinit var playerBars: LinearLayout
     private lateinit var effectRows: LinearLayout
     private lateinit var effectScroll: ScrollView
+    private var regenAnchorMs = 0L
+    private val regenTick = object : Runnable {
+        override fun run() {
+            if (!foreground || !gameVisible) return
+            val now = SystemClock.elapsedRealtime()
+            if (clock.active || regenAnchorMs == 0L) regenAnchorMs = now
+            else {
+                val seconds = ((now - regenAnchorMs) / 1000L).coerceAtLeast(0L)
+                if (seconds > 0) {
+                    regenAnchorMs += seconds * 1000L
+                    val old = world.player.manaHalf
+                    val next = old.withCurrent(old.current + seconds.coerceAtMost(old.maximum.toLong()).toInt() * 2)
+                    if (next != old) {
+                        setPlayerMana(next)
+                        renderBars(playerBars, world.player)
+                    }
+                }
+            }
+            handler.postDelayed(this, 100L)
+        }
+    }
+    private fun startManaRegen() {
+        regenAnchorMs = SystemClock.elapsedRealtime()
+        handler.removeCallbacks(regenTick)
+        if (foreground && gameVisible) handler.post(regenTick)
+    }
     private val tick = object : Runnable {
         override fun run() {
             if (!foreground || !gameVisible || !clock.active) return
@@ -68,6 +94,7 @@ class MainActivity : ComponentActivity() {
                 val spell = draft.resolve()
                 formula.text = if (spell != null) getString(R.string.game_formula_found, spell.displayName, spell.manaCost) else getString(R.string.game_formula_unknown)
                 setPlayerMana(castMana.settle(world.player.manaHalf, spell != null))
+                regenAnchorMs = SystemClock.elapsedRealtime()
                 draft.clear()
                 seal.clearTrace()
                 updateCastRing()
@@ -123,6 +150,7 @@ class MainActivity : ComponentActivity() {
         foreground = true
         if (gameVisible) {
             rysminogScene.resumePlayback()
+            startManaRegen()
             clock.resume(SystemClock.elapsedRealtime())
             handler.removeCallbacks(tick)
             handler.post(tick)
@@ -273,6 +301,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun pausePuzzle() {
+        handler.removeCallbacks(regenTick)
+        regenAnchorMs = 0L
         clock.pause(SystemClock.elapsedRealtime())
         handler.removeCallbacks(tick)
         seal.endStroke()
@@ -299,6 +329,7 @@ class MainActivity : ComponentActivity() {
         menuLayout.visibility = View.GONE
         gameLayout.visibility = View.VISIBLE
         if (foreground) rysminogScene.resumePlayback()
+        startManaRegen()
         renderHud()
         clock.resume(SystemClock.elapsedRealtime())
         handler.removeCallbacks(tick)
@@ -386,6 +417,7 @@ class MainActivity : ComponentActivity() {
                     setPlayerMana(castMana.pay(world.player.manaHalf, 4))
                     draft.choose(it)
                     clock.start(SystemClock.elapsedRealtime())
+                    regenAnchorMs = SystemClock.elapsedRealtime()
                     renderGame()
                     handler.removeCallbacks(tick)
                     handler.post(tick)
