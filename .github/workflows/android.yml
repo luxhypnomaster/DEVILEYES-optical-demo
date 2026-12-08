@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      sign_update:
+        description: 'Sign update with the authorized persistent key (protected environment)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,4 +34,65 @@ jobs:
         with:
           name: optical-demo-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  sign-update:
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_update == true && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/mvp01-1-game-shell')
+    needs: build
+    runs-on: ubuntu-latest
+    environment: devileyes-update-signing
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: optical-demo-debug-apk
+          path: candidate
+      - name: Verify update identity and sign with authorized key
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.DEVILEYES_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.DEVILEYES_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DEVILEYES_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DEVILEYES_KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ vars.DEVILEYES_PREVIOUS_CERT_SHA256 }}
+          PREVIOUS_VERSION_CODE: ${{ vars.DEVILEYES_PREVIOUS_VERSION_CODE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_B64:?Authorized keystore not configured}"
+          : "${STORE_PASSWORD:?Store password not configured}"
+          : "${KEY_ALIAS:?Key alias not configured}"
+          : "${KEY_PASSWORD:?Key password not configured}"
+          [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9A-Fa-f]{64}$ ]]
+          [[ "$PREVIOUS_VERSION_CODE" =~ ^[0-9]+$ ]]
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
+          mkdir -p verified
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out verified/DEVILEYES-update.apk candidate/app-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs verified/DEVILEYES-update.apk > verified/signing-report.txt
+          mapfile -t fingerprints < <(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' verified/signing-report.txt)
+          [[ "${#fingerprints[@]}" == 1 ]]
+          [[ "${fingerprints[0],,}" == "${EXPECTED_CERT_SHA256,,}" ]]
+          badging="$("$tools/aapt" dump badging verified/DEVILEYES-update.apk)"
+          package="$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          version="$(printf '%s\n' "$badging" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")"
+          [[ "$package" == "io.github.devileyes.opticaldemo" ]]
+          [[ "$version" =~ ^[0-9]+$ ]]
+          (( 10#$version > 10#$PREVIOUS_VERSION_CODE ))
+          printf 'applicationId=%s\nversionCode=%s\n' "$package" "$version" >> verified/signing-report.txt
+          sha256sum verified/DEVILEYES-update.apk >> verified/signing-report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DEVILEYES-update-verified
+          path: verified/
           if-no-files-found: error
