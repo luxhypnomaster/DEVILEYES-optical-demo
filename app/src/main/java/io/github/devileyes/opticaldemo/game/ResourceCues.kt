@@ -8,7 +8,8 @@ enum class ResourceCue(val rgb: Int, val durationMs: Long, val peakAlpha: Int, v
     HEALTH_GAIN(0xB9CC72, 1200, 34, 4),
     SHIELD_GAIN(0xD6A74F, 1000, 34, 3),
     HEALTH_LIMIT_GAIN(0xB9CC72, 1500, 32, 2),
-    MANA_EFFECT(0x70B9D2, 800, 28, 1)
+    MANA_EFFECT(0x70B9D2, 800, 28, 1),
+    PUZZLE_SUCCESS(0xEFD39B, 450, 28, 1)
 }
 
 object ResourceCues {

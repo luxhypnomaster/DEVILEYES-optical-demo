@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import io.github.devileyes.opticaldemo.game.Element
 import io.github.devileyes.opticaldemo.game.FormulaPreview
+import io.github.devileyes.opticaldemo.game.VisitRings
 import io.github.devileyes.opticaldemo.game.Principle
 import kotlin.math.cos
 import kotlin.math.sin
@@ -263,18 +264,20 @@ class SealHud(context: Context, private val draft: FormulaPreview,
             canvas.drawCircle(cx, cy, r, paint)
         }
         val glyphRadius = glyphRadius()
-        val activated = (draft.figures.flatten() + draft.current).toSet()
         for (i in elements.indices) {
             val n = node(i)
-            val chosen = elements[i] in activated
+            val rings = VisitRings.count(draft, elements[i])
+            val chosen = rings > 0
             paint.color = if (chosen) Color.argb(200, 65, 53, 28) else Color.argb(150, 15, 20, 25)
             paint.style = Paint.Style.FILL
             canvas.drawCircle(n.x, n.y, glyphRadius + dp(5), paint)
             if (chosen) {
                 paint.style = Paint.Style.STROKE
                 paint.color = colors[i]
-                paint.strokeWidth = dp(3)
-                canvas.drawCircle(n.x, n.y, glyphRadius + dp(4), paint)
+                paint.strokeWidth = dp(2).coerceAtLeast(1f)
+                repeat(rings) { ring ->
+                    canvas.drawCircle(n.x, n.y, glyphRadius + dp(4) + ring * dp(3), paint)
+                }
             }
             paint.style = Paint.Style.STROKE
             paint.color = colors[i]

@@ -1,0 +1,47 @@
+package io.github.devileyes.opticaldemo.game
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class VisitRingsTest {
+    private fun path(start: Int, step: Int) = (0..5).map { Element.values()[(start + it * step + 25) % 5] }
+    private fun fresh() = FormulaPreview().apply { choose(Principle.LIGHT) }
+    @Test fun ringsFollowAcceptedVisitsAndReset() {
+        val d = fresh()
+        val a = Element.values()[0]
+        assertEquals(0, VisitRings.count(d, a))
+        assertTrue(d.add(a))
+        assertEquals(1, VisitRings.count(d, a))
+        assertFalse(d.add(a))
+        assertEquals(1, VisitRings.count(d, a))
+        path(0, 1).drop(1).forEach { assertTrue(d.add(it)) }
+        assertEquals(2, VisitRings.count(d, a))
+        assertEquals(1, VisitRings.count(d, Element.values()[1]))
+        d.clear()
+        Element.values().forEach { assertEquals(0, VisitRings.count(d, it)) }
+    }
+    @Test fun thirdRingOnlyAfterResolvedCommonStart() {
+        val d = fresh()
+        path(0, 1).forEach { assertTrue(d.add(it)) }
+        path(0, 2).dropLast(1).forEach { assertTrue(d.add(it)) }
+        assertEquals(2, VisitRings.count(d, Element.values()[0]))
+        assertTrue(d.add(Element.values()[0]))
+        assertNotNull(d.resolve())
+        assertEquals(3, VisitRings.count(d, Element.values()[0]))
+        Element.values().drop(1).forEach { assertEquals(2, VisitRings.count(d, it)) }
+    }
+    @Test fun differentStartsDoNotRestrictExistingRecognition() {
+        val d = fresh()
+        path(0, 1).forEach { assertTrue(d.add(it)) }
+        path(1, 2).forEach { assertTrue(d.add(it)) }
+        assertNotNull(d.resolve())
+        Element.values().forEach { assertEquals(2, VisitRings.count(d, it)) }
+    }
+    @Test fun unresolvedTwoFiguresNeverShowThirdRing() {
+        val d = fresh()
+        path(0, 1).forEach { assertTrue(d.add(it)) }
+        path(0, 1).forEach { assertTrue(d.add(it)) }
+        assertNull(d.resolve())
+        Element.values().forEach { assertEquals(2, VisitRings.count(d, it)) }
+    }
+}

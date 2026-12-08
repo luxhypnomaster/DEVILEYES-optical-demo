@@ -43,6 +43,7 @@ import io.github.devileyes.opticaldemo.game.FormulaPreview
 import io.github.devileyes.opticaldemo.game.VirtualSession
 import io.github.devileyes.opticaldemo.game.ScenePhase
 import io.github.devileyes.opticaldemo.game.ResourceCues
+import io.github.devileyes.opticaldemo.game.ResourceCue
 import io.github.devileyes.opticaldemo.game.SpellId
 import io.github.devileyes.opticaldemo.game.Principle
 
@@ -66,6 +67,16 @@ class MainActivity : ComponentActivity() {
     private lateinit var effectRows: LinearLayout
     private lateinit var effectScroll: ScrollView
     private var sessionAnchorMs: Long? = null
+    private val feedbackPreferences by lazy { getSharedPreferences("interface_feedback", MODE_PRIVATE) }
+    private var hapticsEnabled: Boolean
+        get() = feedbackPreferences.getBoolean("haptics", true)
+        set(value) { feedbackPreferences.edit().putBoolean("haptics", value).apply() }
+    private var screenEffectEnabled: Boolean
+        get() = feedbackPreferences.getBoolean("screen_effect", true)
+        set(value) { feedbackPreferences.edit().putBoolean("screen_effect", value).apply() }
+    private fun acknowledge(event: InterfaceEvent) {
+        InterfaceFeedback.emit(seal, event, hapticsEnabled, gameVisible && foreground)
+    }
     private fun advanceSession(now: Long) {
         val anchor = sessionAnchorMs ?: return
         val before = world
@@ -110,8 +121,12 @@ class MainActivity : ComponentActivity() {
                 if (spell != null) {
                     val before = world.player
                     session.apply(spell.id)
-                    ResourceCues.forChange(before, world.player,
-                        spell.id == SpellId.FLOW || spell.id == SpellId.LEECH)?.let(resourceTint::showCue)
+                    acknowledge(InterfaceEvent.PUZZLE_COMPLETE)
+                    if (screenEffectEnabled) {
+                        val cue = ResourceCues.forChange(before, world.player,
+                            spell.id == SpellId.FLOW || spell.id == SpellId.LEECH) ?: ResourceCue.PUZZLE_SUCCESS
+                        resourceTint.showCue(cue)
+                    }
                     rysminogScene.renderScene(session.scene)
                 }
                 draft.clear()
@@ -372,6 +387,7 @@ class MainActivity : ComponentActivity() {
         draft.choose(principle)
         clock.clear()
         clock.start(now)
+        acknowledge(InterfaceEvent.PRINCIPLE_ACCEPTED)
         renderGame()
         handler.removeCallbacks(tick)
         handler.post(tick)
@@ -467,16 +483,19 @@ class MainActivity : ComponentActivity() {
             val now = SystemClock.elapsedRealtime()
             if (clock.active && gameVisible && foreground && clock.progress(now) < 1f) {
                 advanceSession(now)
+                var accepted = false
                 if (draft.isClosure(element)) {
-                    draft.add(element)
+                    accepted = draft.add(element)
                 } else if (draft.canAddPaidElement(element)) {
                     if (castMana.canPay(world.player.manaHalf, 2) && draft.add(element)) {
                         setPlayerMana(castMana.pay(world.player.manaHalf, 2))
                         renderBars(playerBars, world.player)
+                        accepted = true
                     }
                 } else {
                     draft.add(element)
                 }
+                if (accepted) acknowledge(InterfaceEvent.ELEMENT_ACCEPTED)
                 seal.refresh()
             }
         })
@@ -487,6 +506,7 @@ class MainActivity : ComponentActivity() {
             advanceSession(SystemClock.elapsedRealtime())
             val absorbed = session.tryAbsorb()
             if (absorbed) {
+                acknowledge(InterfaceEvent.COLLECTION)
                 rysminogScene.renderScene(session.scene)
                 renderHud()
             }
@@ -664,6 +684,23 @@ class MainActivity : ComponentActivity() {
             setTextColor(0xffefd39b.toInt())
             gravity = android.view.Gravity.CENTER
         }, LinearLayout.LayoutParams(-1,-2))
+        if (id == "settings") {
+            infoSection.addView(android.widget.Switch(this).apply {
+                text = "Вибрация интерфейса"
+                isChecked = hapticsEnabled
+                setTextColor(0xffefd39b.toInt())
+                setOnCheckedChangeListener { _, checked -> hapticsEnabled = checked }
+            }, LinearLayout.LayoutParams(-1,-2))
+            infoSection.addView(android.widget.Switch(this).apply {
+                text = "Экранный световой эффект"
+                isChecked = screenEffectEnabled
+                setTextColor(0xffefd39b.toInt())
+                setOnCheckedChangeListener { _, checked ->
+                    screenEffectEnabled = checked
+                    if (!checked) resourceTint.stopEffects()
+                }
+            }, LinearLayout.LayoutParams(-1,-2))
+        }
         if (id == "settings") infoSection.addView(android.widget.Switch(this).apply {
             text = "Распознавание жестов (недоступно)"
             isEnabled = false
