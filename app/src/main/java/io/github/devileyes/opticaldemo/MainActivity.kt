@@ -518,10 +518,16 @@ class MainActivity : ComponentActivity() {
         sealLayers.addView(rysminogScene, FrameLayout.LayoutParams(-1, -1))
         castRing = CastRingView(this)
         val ornament = ornamentalHud(this) { seal.selectedMedallionBounds() }
-        seal.onPrincipleVisualChanged = { ornament.invalidate() }
+        val personalHalo = PersonalHaloView(this, { draft.principle }, { seal.selectedMedallionBounds() })
+        seal.onPrincipleVisualChanged = {
+            ornament.invalidate()
+            personalHalo.invalidate()
+        }
         sealLayers.addView(ornament, FrameLayout.LayoutParams(-1, -1))
         sealLayers.addView(seal, FrameLayout.LayoutParams(-1, -1))
         sealLayers.addView(castRing, FrameLayout.LayoutParams(-1, -1))
+        // Owner: personal contour is the top decorative layer; blue remains unchanged.
+        sealLayers.addView(personalHalo, FrameLayout.LayoutParams(-1, -1))
         layout.addView(sealLayers, LinearLayout.LayoutParams(-1, 0, 1f))
         formula = label()
         layout.addView(formula)
