@@ -42,6 +42,13 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     private var inkColor = gold
     var resultColor: Int? = null
     var onPrincipleVisualChanged: (() -> Unit)? = null
+    var onCenterTap: (() -> Boolean)? = null
+    var canCenterTap: (() -> Boolean)? = null
+    private var centerTap = false
+    private var centerStartX = 0f
+    private var centerStartY = 0f
+    private fun inCenter(x: Float, y: Float): Boolean = side > 0f &&
+        hypot((x - width / 2f).toDouble(), (y - height / 2f).toDouble()) <= side * .14f
 
     init {
         setWillNotDraw(false)
@@ -133,6 +140,7 @@ class SealHud(context: Context, private val draft: FormulaPreview,
         invalidate()
     }
     fun endStroke() {
+        centerTap = false
         pointer = -1
         inside = null
         last = null
@@ -180,12 +188,23 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (!draft.active) return false
+                if (!draft.active) {
+                    if (canCenterTap?.invoke() != true || !inCenter(event.x, event.y)) return false
+                    centerTap = true
+                    centerStartX = event.x
+                    centerStartY = event.y
+                    return true
+                }
                 pointer = event.getPointerId(0)
                 parent?.requestDisallowInterceptTouchEvent(true)
                 sample(event.x, event.y)
             }
             MotionEvent.ACTION_MOVE -> {
+                if (centerTap) {
+                    if (hypot((event.x - centerStartX).toDouble(), (event.y - centerStartY).toDouble()) >
+                        android.view.ViewConfiguration.get(context).scaledTouchSlop) centerTap = false
+                    return true
+                }
                 val index = event.findPointerIndex(pointer)
                 if (index >= 0) {
                     for (i in 0 until event.historySize)
@@ -194,6 +213,12 @@ class SealHud(context: Context, private val draft: FormulaPreview,
                 }
             }
             MotionEvent.ACTION_UP -> {
+                if (centerTap) {
+                    val valid = inCenter(event.x, event.y) && canCenterTap?.invoke() == true
+                    centerTap = false
+                    if (valid && onCenterTap?.invoke() == true) performClick()
+                    return true
+                }
                 if (pointer >= 0) {
                     moveToSample(event.x, event.y)
                     last?.let { ink?.lineTo(it.x, it.y) }

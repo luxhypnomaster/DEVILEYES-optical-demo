@@ -11,6 +11,17 @@ object RysminogTimeline {
         ScenePhase.SPAWN -> framePath(scene.elapsedMs.coerceIn(0L, 2999L))
         ScenePhase.CRAWL -> framePath(3000L + scene.elapsedMs)
         ScenePhase.EXILE_EXIT -> framePath(2999L - scene.elapsedMs.coerceIn(0L, 2999L))
+        ScenePhase.HIT -> clipFrame("03_hit", scene.elapsedMs, 30, false)
+        ScenePhase.SHIELD_HIT -> clipFrame("10_shield_hit", scene.elapsedMs, 30, false)
+        ScenePhase.DEMATERIALIZATION -> clipFrame("04_dematerialization", scene.elapsedMs, 30, false)
+        ScenePhase.ESSENCE_TRANSITION -> clipFrame("05_essence_transition", scene.elapsedMs, 30, false)
+        ScenePhase.ESSENCE_IDLE -> clipFrame("06_essence_idle", scene.elapsedMs, 58, true)
+        ScenePhase.ESSENCE_ABSORPTION -> clipFrame("07_essence_absorption", scene.elapsedMs, 30, false)
+    }
+    private fun clipFrame(clip: String, elapsedMs: Long, count: Int, loop: Boolean): String {
+        val tick = elapsedMs.coerceAtLeast(0L) / 100L
+        val index = if (loop) tick % count else tick.coerceAtMost((count - 1).toLong())
+        return "wp04/frames/$clip/" + String.format(Locale.ROOT, "%03d.png", index)
     }
     fun framePath(elapsedMs: Long): String {
         val t = elapsedMs.coerceAtLeast(0L)

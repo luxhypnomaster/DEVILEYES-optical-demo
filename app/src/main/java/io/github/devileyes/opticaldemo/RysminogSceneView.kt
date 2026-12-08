@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import io.github.devileyes.opticaldemo.game.SceneSnapshot
+import io.github.devileyes.opticaldemo.game.ScenePhase
 import android.util.Log
 import android.view.View
 import java.util.concurrent.Executors
@@ -21,6 +22,19 @@ class RysminogSceneView(context: Context) : View(context) {
     private val worker = Executors.newSingleThreadExecutor()
     private var frame: Bitmap? = null
     private var desiredKey: String? = null
+    private var scene = SceneSnapshot(ScenePhase.WAITING, 0L)
+    private val clipCounts = mapOf("01_crawl" to 30, "09_spawn" to 30, "03_hit" to 30,
+        "10_shield_hit" to 30, "04_dematerialization" to 30, "05_essence_transition" to 30,
+        "06_essence_idle" to 58, "07_essence_absorption" to 30)
+    private val availableClips = clipCounts.filter { (name, count) ->
+        runCatching { context.assets.list("wp04/frames/$name").orEmpty().count { it.endsWith(".png") } == count }
+            .getOrDefault(false)
+    }.keys
+    private val captionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textAlign = Paint.Align.CENTER
+        setShadowLayer(3f, 0f, 0f, android.graphics.Color.BLACK)
+    }
     private var running = false
     private var disposed = false
     private var generation = 0L
@@ -66,14 +80,19 @@ class RysminogSceneView(context: Context) : View(context) {
     }
 
     fun renderScene(scene: SceneSnapshot) {
-        val key = RysminogTimeline.sceneFrame(scene)
-        if (key == null && desiredKey != null) {
+        val phaseChanged = this.scene.phase != scene.phase
+        this.scene = scene
+        val path = RysminogTimeline.sceneFrame(scene)
+        val key = path?.takeIf { it.substringBeforeLast('/').substringAfterLast('/') in availableClips }
+            ?: if (scene.phase == ScenePhase.HIT || scene.phase == ScenePhase.SHIELD_HIT)
+                RysminogTimeline.framePath(3000L + scene.elapsedMs) else null
+        if (desiredKey?.substringBeforeLast('/') != key?.substringBeforeLast('/')) {
             generation++
             requested = null
             frame = null
-            invalidate()
         }
         desiredKey = key
+        if (phaseChanged || key == null) invalidate()
     }
 
     fun resumePlayback() {
@@ -100,11 +119,24 @@ class RysminogSceneView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val image = frame ?: return
+        val image = frame
         // Initial virtual scene scale; provisional 45% of the previous full-width rendering.
         val scale = min(width / 640f, height / 360f) * .45f
         val left = width / 2f - 320f * scale
         val top = height / 2f - 180f * scale
-        canvas.drawBitmap(image, null, RectF(left, top, left + 640f * scale, top + 360f * scale), paint)
+        image?.let { canvas.drawBitmap(it, null, RectF(left, top, left + 640f * scale, top + 360f * scale), paint) }
+        val text = when (scene.phase) {
+            ScenePhase.ESSENCE_IDLE -> "Плазма: коснитесь центра"
+            ScenePhase.ESSENCE_ABSORPTION -> "Поглощение"
+            ScenePhase.DEMATERIALIZATION -> if (image == null) "Дематериализация" else null
+            ScenePhase.ESSENCE_TRANSITION -> if (image == null) "Переход в плазму" else null
+            ScenePhase.HIT -> if ("03_hit" !in availableClips) "Изменение здоровья" else null
+            ScenePhase.SHIELD_HIT -> if ("10_shield_hit" !in availableClips) "Изменение щита" else null
+            else -> null
+        }
+        text?.let {
+            captionPaint.textSize = (width * .038f).coerceAtLeast(12f)
+            canvas.drawText(it, width / 2f, height * .64f, captionPaint)
+        }
     }
 }

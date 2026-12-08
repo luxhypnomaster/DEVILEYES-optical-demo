@@ -1,7 +1,8 @@
 package io.github.devileyes.opticaldemo.game
 
 /** Local fictional game state only. No inputs from the camera, sensors or hardware. */
-enum class ScenePhase { WAITING, SPAWN, CRAWL, EXILE_EXIT, EXILED, DEFEATED }
+enum class ScenePhase { WAITING, SPAWN, CRAWL, EXILE_EXIT, EXILED, DEFEATED,
+    DEMATERIALIZATION, ESSENCE_TRANSITION, ESSENCE_IDLE, ESSENCE_ABSORPTION, HIT, SHIELD_HIT }
 data class SceneSnapshot(val phase: ScenePhase, val elapsedMs: Long)
 
 class VirtualSession {
@@ -15,14 +16,59 @@ class VirtualSession {
     private var exileAt: Long? = null
     private var playerCredit = 0L
     private var creatureCredit = 0L
+    var episode = 1
+        private set
+    var paused = false
+        private set
+    private var defeatedAt: Long? = null
+    private var absorbedAt: Long? = null
+    private var visualEvent: Pair<ScenePhase, Long>? = null
+
+    fun pause() { paused = true }
+    fun resume() { paused = false }
+
+    /** Single-use collection by the on-screen center tap, never a camera event. */
+    fun tryAbsorb(): Boolean {
+        if (paused || scene.phase != ScenePhase.ESSENCE_IDLE) return false
+        val mana = world.player.manaHalf
+        setPlayerMana(mana.withCurrent(mana.current + 10))
+        absorbedAt = activeMs
+        return true
+    }
+
+    private fun finishEpisode() {
+        val id = world.selectedId ?: return
+        world = world.copy(creatures = world.creatures - id, selectedId = null)
+        episode++
+        defeatedAt = null
+        absorbedAt = null
+        exileAt = null
+        visualEvent = null
+        creatureCredit = 0L
+        // Review assumption: the next portal starts when absorption playback ends.
+        spawnAt = activeMs
+    }
 
     val scene: SceneSnapshot
         get() {
             if (world.selected == null) return SceneSnapshot(ScenePhase.WAITING, activeMs)
+            absorbedAt?.let { return SceneSnapshot(ScenePhase.ESSENCE_ABSORPTION, activeMs - it) }
+            defeatedAt?.let {
+                val t = (activeMs - it).coerceAtLeast(0L)
+                return when {
+                    t < 3000L -> SceneSnapshot(ScenePhase.DEMATERIALIZATION, t)
+                    t < 6000L -> SceneSnapshot(ScenePhase.ESSENCE_TRANSITION, t - 3000L)
+                    else -> SceneSnapshot(ScenePhase.ESSENCE_IDLE, t - 6000L)
+                }
+            }
             if (world.selected?.resources?.health?.current == 0) return SceneSnapshot(ScenePhase.DEFEATED, 0)
             exileAt?.let {
                 val t = (activeMs - it).coerceAtLeast(0)
                 return SceneSnapshot(if (t < 3000L) ScenePhase.EXILE_EXIT else ScenePhase.EXILED, t)
+            }
+            visualEvent?.let { (phase, at) ->
+                val t = activeMs - at
+                if (t in 0L until 3000L) return SceneSnapshot(phase, t)
             }
             val t = (activeMs - spawnAt).coerceAtLeast(0L)
             return if (t < 3000L) SceneSnapshot(ScenePhase.SPAWN, t)
@@ -45,17 +91,19 @@ class VirtualSession {
     /** Advance only while the host session is active. Time spent in menus is never passed here. */
     fun advance(deltaMs: Long, casting: Boolean) {
         require(deltaMs >= 0L)
+        if (paused) return
         var left = deltaMs
         while (left > 0L) {
             val current = world.selected
             var dt = left
             if (current == null && activeMs < spawnAt) dt = minOf(dt, spawnAt - activeMs)
             exileAt?.let { dt = minOf(dt, it + 30000L - activeMs) }
+            absorbedAt?.let { dt = minOf(dt, it + 3000L - activeMs) }
             (playerEffects + current?.activeEffects.orEmpty()).minOfOrNull { it.remainingMillis }?.let {
                 dt = minOf(dt, it)
             }
             require(dt > 0L)
-            val leech = has(current?.activeEffects.orEmpty(), SpellId.LEECH)
+            val leech = current?.resources?.health?.current != 0 && has(current?.activeEffects.orEmpty(), SpellId.LEECH)
             val playerRate = (if (casting) 0 else 2) +
                 (if (has(playerEffects, SpellId.FLOW)) 2 else 0) + (if (leech) 1 else 0)
             playerCredit += playerRate * dt
@@ -78,7 +126,11 @@ class VirtualSession {
             }
             activeMs += dt
             left -= dt
-            if (world.selected == null && activeMs >= spawnAt) world = world.spawn("virtual-001")
+            if (absorbedAt?.let { activeMs >= it + 3000L } == true) finishEpisode()
+            if (world.selected == null && activeMs >= spawnAt) {
+                world = world.spawn("virtual-" + episode.toString().padStart(3, '0'))
+            }
+            if (visualEvent?.let { activeMs - it.second >= 3000L } == true) visualEvent = null
             exileAt?.let {
                 if (activeMs >= it + 30000L) {
                     val creature = world.selected!!
@@ -104,6 +156,7 @@ class VirtualSession {
 
     /** Apply an already resolved catalog entry to the independent fictional world. */
     fun apply(id: SpellId) {
+        if (paused) return
         val p = world.player
         val target = visibleTarget()
         when (id) {
@@ -113,7 +166,7 @@ class VirtualSession {
             SpellId.AEGIS -> world = world.copy(player = p.copy(shield = Pool(p.shield.current, minOf(20, p.shield.maximum + 5))))
             SpellId.HERO -> world = world.copy(player = p.copy(health = Pool(p.health.current, minOf(30, p.health.maximum + 5))))
             SpellId.CARRION_EATER -> playerEffects = renew(playerEffects, id, 60000L)
-            SpellId.EXORCISM -> if (target != null) exileAt = activeMs
+            SpellId.EXORCISM -> if (target != null) { exileAt = activeMs; visualEvent = null }
             else -> if (target != null) {
                 val r = target.resources
                 val s = r.shield.current
@@ -146,6 +199,11 @@ class VirtualSession {
                     next = damageTarget(next, shieldBonus, 2 - shieldBonus)
                 }
                 world = world.replace(target.copy(resources = next, activeEffects = effects))
+                when {
+                    next.health.current == 0 -> { defeatedAt = activeMs; visualEvent = null }
+                    next.health.current < r.health.current -> visualEvent = ScenePhase.HIT to activeMs
+                    next.shield.current < r.shield.current -> visualEvent = ScenePhase.SHIELD_HIT to activeMs
+                }
             }
         }
     }

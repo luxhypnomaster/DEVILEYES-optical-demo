@@ -41,6 +41,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.devileyes.opticaldemo.game.FormulaPreview
 import io.github.devileyes.opticaldemo.game.VirtualSession
+import io.github.devileyes.opticaldemo.game.ScenePhase
 import io.github.devileyes.opticaldemo.game.ResourceCues
 import io.github.devileyes.opticaldemo.game.SpellId
 import io.github.devileyes.opticaldemo.game.Principle
@@ -88,6 +89,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun startManaRegen() {
+        session.resume()
         sessionAnchorMs = SystemClock.elapsedRealtime()
         handler.removeCallbacks(regenTick)
         rysminogScene.renderScene(session.scene)
@@ -318,6 +320,7 @@ class MainActivity : ComponentActivity() {
         handler.removeCallbacks(regenTick)
         val now = SystemClock.elapsedRealtime()
         advanceSession(now)
+        session.pause()
         sessionAnchorMs = null
         clock.pause(now)
         handler.removeCallbacks(tick)
@@ -473,6 +476,18 @@ class MainActivity : ComponentActivity() {
                 seal.refresh()
             }
         })
+        seal.canCenterTap = {
+            gameVisible && foreground && !clock.active && session.scene.phase == ScenePhase.ESSENCE_IDLE
+        }
+        seal.onCenterTap = {
+            advanceSession(SystemClock.elapsedRealtime())
+            val absorbed = session.tryAbsorb()
+            if (absorbed) {
+                rysminogScene.renderScene(session.scene)
+                renderHud()
+            }
+            absorbed
+        }
         val sealLayers = FrameLayout(this)
         rysminogScene = RysminogSceneView(this)
         sealLayers.addView(rysminogScene, FrameLayout.LayoutParams(-1, -1))
