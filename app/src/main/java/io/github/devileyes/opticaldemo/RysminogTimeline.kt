@@ -18,6 +18,19 @@ object RysminogTimeline {
         ScenePhase.ESSENCE_IDLE -> clipFrame("06_essence_idle", scene.elapsedMs, 58, true)
         ScenePhase.ESSENCE_ABSORPTION -> clipFrame("07_essence_absorption", scene.elapsedMs, 30, false)
     }
+    fun clipName(path: String): String = path.substringBeforeLast('/').substringAfterLast('/')
+
+    /** Missing optional artwork never stops the scene clock. No synthetic replacement images. */
+    fun availableFrame(scene: SceneSnapshot, clips: Set<String>): String? {
+        val requested = sceneFrame(scene)
+        if (requested != null && clipName(requested) in clips) return requested
+        if (scene.phase == ScenePhase.HIT || scene.phase == ScenePhase.SHIELD_HIT) {
+            val idle = framePath(3000L + scene.elapsedMs)
+            if (clipName(idle) in clips) return idle
+        }
+        return null
+    }
+
     private fun clipFrame(clip: String, elapsedMs: Long, count: Int, loop: Boolean): String {
         val tick = elapsedMs.coerceAtLeast(0L) / 100L
         val index = if (loop) tick % count else tick.coerceAtMost((count - 1).toLong())

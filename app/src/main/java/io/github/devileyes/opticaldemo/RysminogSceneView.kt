@@ -29,7 +29,7 @@ class RysminogSceneView(context: Context) : View(context) {
     private val availableClips = clipCounts.filter { (name, count) ->
         runCatching { context.assets.list("wp04/frames/$name").orEmpty().count { it.endsWith(".png") } == count }
             .getOrDefault(false)
-    }.keys
+    }.keys.toMutableSet()
     private val captionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
         textAlign = Paint.Align.CENTER
@@ -63,8 +63,12 @@ class RysminogSceneView(context: Context) : View(context) {
                             frame = bitmap
                             invalidate()
                         } else {
-                            // Avoid a silent retry loop on corrupt or missing resources.
-                            pausePlayback()
+                            // Quarantine only the failed clip; keep later scene states available.
+                            availableClips.remove(RysminogTimeline.clipName(key))
+                            requested = null
+                            frame = null
+                            renderScene(scene)
+                            invalidate()
                         }
                     }
                 }
@@ -82,10 +86,7 @@ class RysminogSceneView(context: Context) : View(context) {
     fun renderScene(scene: SceneSnapshot) {
         val phaseChanged = this.scene.phase != scene.phase
         this.scene = scene
-        val path = RysminogTimeline.sceneFrame(scene)
-        val key = path?.takeIf { it.substringBeforeLast('/').substringAfterLast('/') in availableClips }
-            ?: if (scene.phase == ScenePhase.HIT || scene.phase == ScenePhase.SHIELD_HIT)
-                RysminogTimeline.framePath(3000L + scene.elapsedMs) else null
+        val key = RysminogTimeline.availableFrame(scene, availableClips)
         if (desiredKey?.substringBeforeLast('/') != key?.substringBeforeLast('/')) {
             generation++
             requested = null
@@ -132,6 +133,8 @@ class RysminogSceneView(context: Context) : View(context) {
             ScenePhase.ESSENCE_TRANSITION -> if (image == null) "Переход в плазму" else null
             ScenePhase.HIT -> if ("03_hit" !in availableClips) "Изменение здоровья" else null
             ScenePhase.SHIELD_HIT -> if ("10_shield_hit" !in availableClips) "Изменение щита" else null
+            ScenePhase.SPAWN -> if ("09_spawn" !in availableClips) "Ресурс появления недоступен" else null
+            ScenePhase.CRAWL -> if ("01_crawl" !in availableClips) "Ресурс персонажа недоступен" else null
             else -> null
         }
         text?.let {
