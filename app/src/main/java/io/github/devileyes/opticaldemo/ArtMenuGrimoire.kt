@@ -99,6 +99,7 @@ private class MenuLabel(context: Context, private val hit: Rect,
         maxLines = 2
         includeFontPadding = false
         isFocusable = true
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         setShadowLayer(2f, 0f, 1f, Color.BLACK)
     }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -135,14 +136,17 @@ class ArtMenuView(context: Context, private val select: (String) -> Unit) : Fram
                 isEnabled = id != "inventory"
                 alpha = if (isEnabled) 1f else .45f
                 if (isEnabled) setOnClickListener { select(id) }
-                if (!isEnabled) contentDescription = "Инвентарь — недоступен в MVP-01"
+                contentDescription = if (isEnabled) text else "Инвентарь — недоступен в MVP-01"
             }
             if (id == "start_or_resume") start = action
             canvas.place(action, hit)
         }
         addView(canvas, LayoutParams(-1,-1))
     }
-    fun updateSession(started: Boolean) { start.text = MenuLabels.sessionLabel(started) }
+    fun updateSession(started: Boolean) {
+        start.text = MenuLabels.sessionLabel(started)
+        start.contentDescription = start.text
+    }
 }
 
 /** Original full pages only. Missing originals block the book, never substitute generated content. */
@@ -160,6 +164,7 @@ class GrimoireView(context: Context, private val menuArtwork: () -> Bitmap,
         TextView(context).apply {
             text = symbol
             contentDescription = description
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             gravity = Gravity.CENTER
             textSize = 26f
             setTextColor(0xffefd39b.toInt())
@@ -191,6 +196,7 @@ class GrimoireView(context: Context, private val menuArtwork: () -> Bitmap,
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 adjustViewBounds = false
                 contentDescription = titles[nav.page] + ", " + (nav.page + 1) + " из 5"
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 setImageBitmap(bitmap)
             }, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {

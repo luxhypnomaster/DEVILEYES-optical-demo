@@ -37,15 +37,31 @@ def main():
     if "package:" + PACKAGE in adb("shell", "pm", "list", "packages", PACKAGE).splitlines():
         raise SystemExit("Existing app detected; refuse to touch its data")
 
+    def capture_failure():
+        # Persist evidence even if the first expected label is absent.
+        for filename, args in (
+            ("failure.png", ("exec-out", "screencap", "-p")),
+            ("failure-window.txt", ("shell", "dumpsys", "window")),
+            ("failure-activity.txt", ("shell", "dumpsys", "activity", "activities")),
+            ("failure-crash.txt", ("logcat", "-d", "-b", "crash")),
+        ):
+            try:
+                (output / filename).write_bytes(adb(*args, binary=True))
+            except (subprocess.SubprocessError, OSError) as exc:
+                (output / (filename + ".error.txt")).write_text(str(exc), encoding="utf-8")
+
     def snapshot(label=None, expected=None):
         last = ""
         for _ in range(10):
             try:
                 adb("shell", "uiautomator", "dump", "/sdcard/devileyes-smoke.xml")
                 raw = adb("exec-out", "cat", "/sdcard/devileyes-smoke.xml", binary=True)
+                (output / "last-hierarchy.xml").write_bytes(raw)
                 root = ET.fromstring(raw)
                 if expected and not find_all(root, expected):
-                    raise ValueError("Missing expected label: " + expected)
+                    labels = [(n.get("package"), n.get("text"), n.get("content-desc"))
+                              for n in root.iter("node") if n.get("text") or n.get("content-desc")]
+                    raise ValueError("Missing expected label: " + expected + "; actual labels: " + repr(labels))
                 if label:
                     (output / (label + ".xml")).write_bytes(raw)
                     (output / (label + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
@@ -53,11 +69,15 @@ def main():
             except (subprocess.SubprocessError, ET.ParseError, ValueError) as e:
                 last = str(e)
                 time.sleep(1)
+        capture_failure()
         raise AssertionError(last)
 
     def find_all(root, label):
+        def normalized(value):
+            return " ".join((value or "").split())
         return [n for n in root.iter("node")
-                if label in (n.attrib.get("text"), n.attrib.get("content-desc"))]
+                if n.get("package") == PACKAGE and normalized(label) in
+                (normalized(n.get("text")), normalized(n.get("content-desc")))]
 
     def node(root, label):
         matches = find_all(root, label)
@@ -109,9 +129,20 @@ def main():
         assert v in ("true", "false"), label
         return v == "true"
 
-    print(adb("install", str(apk)).strip())
-    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
-    root = snapshot(expected=BOOK)
+    def launch():
+        result = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+        (output / "launch.txt").write_text(result, encoding="utf-8")
+        print(result, flush=True)
+        if "Status: ok" not in result or "Error:" in result:
+            capture_failure()
+            raise AssertionError("Activity did not start: " + result)
+
+    install = adb("install", str(apk)).strip()
+    (output / "install.txt").write_text(install, encoding="utf-8")
+    print(install, flush=True)
+    assert install.endswith("Success"), install
+    launch()
+    root = snapshot("main-menu", BOOK)
     tap(root, BOOK)
     for i in range(5):
         root = check_page(i)
@@ -136,7 +167,7 @@ def main():
     root = snapshot("settings-both", SCREEN)
     assert checked(root, HAPTICS) != h and checked(root, SCREEN) != s
     adb("shell", "am", "force-stop", PACKAGE)
-    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    launch()
     root = settings()
     assert checked(root, HAPTICS) != h and checked(root, SCREEN) != s
     # Restore the diagnostic emulator's preferences without touching real devices.
