@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private lateinit var previewView: PreviewView
+    private lateinit var rysminogScene: RysminogSceneView
     private lateinit var seal: SealHud
     private lateinit var castRing: CastRingView
     private lateinit var resourceTint: ResourceTintView
@@ -118,6 +119,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         foreground = true
         if (gameVisible) {
+            rysminogScene.resumePlayback()
             clock.resume(SystemClock.elapsedRealtime())
             handler.removeCallbacks(tick)
             handler.post(tick)
@@ -127,12 +129,18 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        rysminogScene.pausePlayback()
         foreground = false
         pausePuzzle()
         releasePreview()
         cameraStatus.setText(R.string.game_camera_off)
         renderDeviceControls()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        rysminogScene.dispose()
+        super.onDestroy()
     }
 
     override fun onStop() {
@@ -269,6 +277,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showMenu() {
+        rysminogScene.pausePlayback()
         gameVisible = false
         pausePuzzle()
         releasePreview()
@@ -286,6 +295,7 @@ class MainActivity : ComponentActivity() {
         gameVisible = true
         menuLayout.visibility = View.GONE
         gameLayout.visibility = View.VISIBLE
+        if (foreground) rysminogScene.resumePlayback()
         renderHud()
         clock.resume(SystemClock.elapsedRealtime())
         handler.removeCallbacks(tick)
@@ -381,6 +391,8 @@ class MainActivity : ComponentActivity() {
             }
         })
         val sealLayers = FrameLayout(this)
+        rysminogScene = RysminogSceneView(this)
+        sealLayers.addView(rysminogScene, FrameLayout.LayoutParams(-1, -1))
         castRing = CastRingView(this)
         sealLayers.addView(ornamentalHud(this), FrameLayout.LayoutParams(-1, -1))
         sealLayers.addView(seal, FrameLayout.LayoutParams(-1, -1))

@@ -1,0 +1,280 @@
+{
+  "format_version": 1,
+  "asset": "Рысьминог",
+  "status": "REVIEW",
+  "frame_size_px": [
+    640,
+    360
+  ],
+  "pivot_px": [
+    320,
+    225
+  ],
+  "pivot_normalized": [
+    0.5,
+    0.625
+  ],
+  "alpha": "straight RGBA, estimated chroma matte, not original alpha",
+  "frame_index_base": 0,
+  "timing": "source frame duration preserved",
+  "notes": [
+    "01 and 06 loop; all other clips play once despite GIF loop=0",
+    "08 optional; direct absorption not required by MVP",
+    "04->05->06 separate states; 09 includes portal",
+    "No Android runtime implementation or device test",
+    "Fixed registration per clip; no per-frame resizing",
+    "Exact transparent first frame in 09 and final frame in 07/08 (source visually empty; faint key residue cleared)",
+    "Use one fixed common scale per virtual instance; avoid independently fitting clips to bounding boxes",
+    "Decode on demand; all 328 RGBA frames would occupy ~288.3 MiB uncompressed",
+    "Alpha is straight RGBA; Android Bitmap decoding may premultiply internally",
+    "07/08 expand to frame edge by design; check 01, 09, 10 edge touches and 02 water source cutoff on-device"
+  ],
+  "clips": {
+    "09_spawn": {
+      "source_file": "4336.gif",
+      "state_ru": "Появление из портала",
+      "source_sha256": "4a6b21881af741ce04ccbbc6287ceda5da2c3bb40b50ab5ed2b5db074c778da6",
+      "source_loop": 0,
+      "source_transparency": false,
+      "durations_ms": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "source_size": [
+        640,
+        360
+      ],
+      "frame_count": 30,
+      "duration_ms": 3000,
+      "playback": "once",
+      "first_bbox": null,
+      "last_bbox": [
+        157,
+        19,
+        484,
+        311
+      ],
+      "registration_scale_xy_offset": [
+        1.0131410039970465,
+        -7.711691781053389,
+        10.331734340487316
+      ],
+      "output_first_bbox": null,
+      "output_last_bbox": [
+        152,
+        29,
+        483,
+        325
+      ],
+      "pivot_px": [
+        320,
+        225
+      ],
+      "frame_size": [
+        640,
+        360
+      ],
+      "edge_touch_frames": [
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "frame_path_pattern": "frames/09_spawn/%03d.png",
+      "forced_clear_frame_indices": [
+        0
+      ],
+      "source_gif_loop_meaning": "infinite",
+      "import_status": "REVIEW: PNG RGBA candidate, not Android-tested",
+      "frame_file_sha256": [
+        "ab07634d890e2af8fd274d30b605b9e7d672c276dc9f2f99a8706adbf78a5941",
+        "c2959f73d9bd19b564763c73175a566846a19c14c15a9ef28945b78e9b2bff2b",
+        "c2959f73d9bd19b564763c73175a566846a19c14c15a9ef28945b78e9b2bff2b",
+        "c80bca58a0af6655b11efb2a36b2871cd696b3aab128b063bda42c3b9887f6eb",
+        "9d5910511f6adf3947941bcff57cb909b7c623b9739678589349553d77637ab1",
+        "fef188c152e2411fb260ccf4589a8bf432d1f76c77c405e875128a08700e6e92",
+        "621c97e9f816d4592849d5c4a6b47119c0e63ab937e4e6f62b9b26bca8eb151d",
+        "dd374e7bf91d937c6341a438c816013e6517deb10eb408f4d6a6aa289015c25c",
+        "f7ddcb56b60786c8a008c7be6499b22bdc1dd89619641c858eaf152a10977ada",
+        "fe2b50febebff74a22ba63693dce8abc988c69b48532b3e2c8de27b17ad9bf35",
+        "2f0e792bc8ba2c8acab827aae18efabe72b2ddad2c9c7ce607b61d65b156244c",
+        "5abb77cca96f9e36184acb1ed3de013f7d0084db506d5e0bb3134a04d062666f",
+        "a577bc190dcc8e52eaed8b4d141a2cb7b5525cc5c841129d3ee808704935c776",
+        "d39a96c1e771cd30240afa588f700535e5f9c521dc9ba8c1fc1ab2a846b73f16",
+        "5f4caca277605ef72f19d752a03fb827298619f26995480da4857cfcc89eb990",
+        "b470798f886e25c4893f290f21c82cf92d3593a3aa4ae4a87d79ff8648973d6a",
+        "b553a5d11d3222dae45a5da65980cf1547a9c7d8e5273e32d7e594bba048d80c",
+        "e100a388911601fa0bd211cbedb40b9edaa812a16396e9421e3b6d4229c77d4a",
+        "3aebc6d7d03d2c8a63480943af6aece8e1a45e4b78d53c61d4a4cb69c57e14ee",
+        "f9bc917a6b6d0bca624404977cf0d40f15b6a4d73afbcf8146ebff18d8d05c4e",
+        "44de2539212d8ac4192ed49d209db825af4301113543d056d49be93d5880e05f",
+        "8e73b324d2c698989161534a872a09b0ed81e6067ec394d384edd187f6b9fb92",
+        "39998cb6b683dfbc0a71ed0184762200ee564f029b6ef9ade33b967961869199",
+        "e946b63cdaed9abddc7bd822f38dd75af9c849ef980b140d3a0f84b7bd17a87f",
+        "8fcac0a1fe1516079eeb88a3dc480771d7fde1d3c42f3a072d6ddd6addce651d",
+        "323f6305c88893f6a17488c8ffc81a40cc7d3d7cc76dc9418dbce2bdff77c3b8",
+        "0e94eb25cab54fc9f978644fac6f0fa636067b5a52ccca6b0c618170796cdbf4",
+        "0066f07323ec92c7a85b22fcddc1e75d5837685a75b8e5e3bab9174f34f80926",
+        "40bbbf7cc3fdce37a7151ce98dee608cc0c67f58d43a99ac6c603cd62d40e07f",
+        "894a900f4c6354283e9a1917d6eca075dc1be8152bf26be5bf067318652f4deb"
+      ]
+    },
+    "01_crawl": {
+      "source_file": "4319.gif",
+      "state_ru": "Ползание",
+      "source_sha256": "6220d2fb40bbce2c57f6d2f59a88bcc0a813cdecead5b15ab0317a958b02c5d2",
+      "source_loop": 0,
+      "source_transparency": false,
+      "durations_ms": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "source_size": [
+        640,
+        360
+      ],
+      "frame_count": 30,
+      "duration_ms": 3000,
+      "playback": "loop",
+      "first_bbox": [
+        152,
+        29,
+        482,
+        326
+      ],
+      "last_bbox": [
+        151,
+        29,
+        483,
+        331
+      ],
+      "registration_scale_xy_offset": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "output_first_bbox": [
+        152,
+        29,
+        482,
+        326
+      ],
+      "output_last_bbox": [
+        151,
+        29,
+        483,
+        331
+      ],
+      "pivot_px": [
+        320,
+        225
+      ],
+      "frame_size": [
+        640,
+        360
+      ],
+      "edge_touch_frames": [
+        23,
+        24,
+        25
+      ],
+      "frame_path_pattern": "frames/01_crawl/%03d.png",
+      "source_gif_loop_meaning": "infinite",
+      "import_status": "REVIEW: PNG RGBA candidate, not Android-tested",
+      "frame_file_sha256": [
+        "6c19bd4e08433429b629a1fbf25df3f8c0c5daf54e6a63c37a23d3053fdc0d76",
+        "ad5228fc4b96b89d599d7103aadb581d4b1fecc739842379e593de6b6ae2a479",
+        "16e6441e55da54e184422e68f6337b6ed47c2528c220e2e421c10c83dd792359",
+        "acca2b2015860791c67955b9ef859b729350f0faf7a4b067adba2766b03e6639",
+        "e4a1485d965d72511f07666fe2ca047887eddb3facf88ed3e726a4f95c27dfc3",
+        "056fad03117ee327e2adcd3c69125425eb558e178e34c54fa099b19b73fe7b0a",
+        "b98564639f56ea86f6d0c6067ca525b93bf8a8054a7ce502df5ef3abfa0fa0e8",
+        "18cad10d00541effe611276d95d8ccf961b2674954563a43a01c44a029535248",
+        "8d3f7155cfee1339f52bcd78274a249d9d8d76fd8cc7011a3a202a8ac263acf7",
+        "11ae96303eb2f50257f5c0aade2daee4dcebdf7b7a5227665aad567bd77ff9c5",
+        "0f0e714dc5ad53bf89e978d86a558f384539578ab6ec51f80f63afb70c20b68b",
+        "9a5cb5191f8543ff5ba4914651b0c1d8ce9d981e76a09e157ba9aed0e9665b0c",
+        "dd3e5070025b320d0bc243ab5d33b9a5fe35dbf4a143907bab063c1ee800b8bb",
+        "0e72a2cbf0b49e4189613dddc09fc6de41eb8b6240913e8e7484e3a752d33574",
+        "4d6d1de5c60cdec2d45a4498f913cce37e23d61b6259ba1cad013249e4208b55",
+        "bba743214274cd08d53a411731f6a2a4f586f63f93f06aad8a2d6e3d2446dc34",
+        "916cbb20588ebd9fa7efdc59c8e61bb41ea44f9ee04945ae028336fd839b493c",
+        "056ad71755d53ca6aca8a1ffc427ab47abd2afb1124a45f0806312f3ab99ed54",
+        "ccefb969837851f3a6a165f85196276a4bbcf5fd2282ec3e900c6890fd0129ca",
+        "d6cb8750131587b0de287f73c37242e1c2b635a58adf188eb6b83f9e2d5c8b88",
+        "30159562d39ab3a98f58c1ee9a847ce27780f6c59c07517502d9f7ef7825321a",
+        "6b4691f3004a291962fd9fd5244f96c00f058310782c32fae5dd34fadcfc49f1",
+        "352bb3359b953c461779d3a36ad7908d86538cc7b63a3ec76ee6c6e77b3fbff6",
+        "f61c951283e87a26c34ed3b1cf733fbbf73e31164d9db2b583c3e9a2c0cce666",
+        "3d0ae87e8f6b63b8a5e832161c5fcbbe785ce317f8d830651e099e2081c75457",
+        "323f521dd45605af41d6f67bf553b2553b42fe205f640a3f3c1e4c7117ada020",
+        "844d02eb92c8bf8f2d6e220771b233abd6758b49e670d41767c80257326e002d",
+        "b5c62344a2c778e30c8cfcb5add3ace8f3d3505b4afcc77714fe8ae24882c795",
+        "23cb647e935b76b5f7edce2cd919868ee435e9e54dba12c04f45b72515823458",
+        "da6054f82fca7ecdd64a596347711ec6e604997452e49c74fd6ec1934f934d57"
+      ]
+    }
+  }
+}
