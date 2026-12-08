@@ -5,7 +5,10 @@ import hashlib
 import pathlib
 import zipfile
 
-ARCHIVE_SHA = "598d70afd32065607e95741d9b11f41b1212d127cc0dbc1d2ad5fb389f9c188b"
+ARCHIVES = {
+    "598d70afd32065607e95741d9b11f41b1212d127cc0dbc1d2ad5fb389f9c188b": "reference_only/",
+    "dc48ab9cdc6e6330f317877f56dc6f59eb4167026a90817e775ba3b4f191020c": "pages/",
+}
 PAGES = {
     "01_art_of_magic.png": "69384646c266c7d7a18e4363a9e1444bf54d70d48d101f39040fb1a5dd105d0c",
     "02_light.png": "9cbac4929750714ae6e6de2ab089bc7aeabd73c6c7da816a7aad68dd9004fa84",
@@ -24,12 +27,13 @@ def main():
     root = pathlib.Path(__file__).resolve().parents[1]
     if not (root / "app/build.gradle.kts").is_file():
         raise SystemExit("Run from the DEVILEYES repository")
-    if sha(args.archive.read_bytes()) != ARCHIVE_SHA:
+    prefix = ARCHIVES.get(sha(args.archive.read_bytes()))
+    if prefix is None:
         raise SystemExit("Archive SHA-256 mismatch")
     with zipfile.ZipFile(args.archive) as source:
         if source.testzip() is not None:
             raise SystemExit("Archive CRC mismatch")
-        pages = {name: source.read("reference_only/" + name) for name in PAGES}
+        pages = {name: source.read(prefix + name) for name in PAGES}
     for name, data in pages.items():
         if sha(data) != PAGES[name]:
             raise SystemExit("Page SHA-256 mismatch: " + name)

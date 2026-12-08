@@ -546,7 +546,7 @@ class MainActivity : ComponentActivity() {
                 "exit" -> finish()
             }
         }
-        grimoire = GrimoireView(this) { showMenu() }.apply { visibility = View.GONE }
+        grimoire = GrimoireView(this, { pentagramArtwork() }) { showMenu() }.apply { visibility = View.GONE }
         infoSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER
