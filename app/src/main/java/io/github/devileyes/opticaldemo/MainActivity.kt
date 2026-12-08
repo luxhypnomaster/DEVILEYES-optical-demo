@@ -1,396 +1,273 @@
 package io.github.devileyes.opticaldemo
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
-import android.provider.Settings
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
-import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.lifecycle.Lifecycle
-import java.util.concurrent.Executors
+import io.github.devileyes.opticaldemo.game.FormulaPreview
+import io.github.devileyes.opticaldemo.game.GameWorld
 
 class MainActivity : ComponentActivity() {
-    private val analysisExecutor = Executors.newSingleThreadExecutor()
-    private val handler = Handler(Looper.getMainLooper())
-    private val uiExecutor by lazy { ContextCompat.getMainExecutor(this) }
-
+    private val world = GameWorld().spawn("virtual-001")
+    private val draft = FormulaPreview()
     private lateinit var previewView: PreviewView
-    private lateinit var overlay: ButtonOverlay
-    private lateinit var status: TextView
-    private lateinit var flashStatus: TextView
-    private lateinit var action: Button
-
+    private lateinit var seal: SealHud
+    private lateinit var formula: TextView
+    private lateinit var cameraStatus: TextView
+    private lateinit var cameraButton: Button
+    private lateinit var lampButton: Button
     private var provider: ProcessCameraProvider? = null
-    private var camera: Camera? = null
     private var preview: Preview? = null
-    private var analysis: ImageAnalysis? = null
+    private var camera: Camera? = null
     private var foreground = false
-    private var streaming = false
-    private var unavailable = false
-    private var cameraError = false
-    private var flashError: Int? = null
-    private var askedForPermission = false
-    private var active = false
-    private var calibrated = false
-    private var confirmed = false
-    private var session = 0
+    private var cameraWanted = false
+    private var loading = false
+    private var lampPending = false
 
-    private val finishPulse = Runnable {
-        confirmed = false
-        turnOffTorch(reportFailure = true)
-        render()
-    }
-
-    private val requestCamera = registerForActivityResult(
+    private val cameraPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        askedForPermission = true
-        getPreferences(MODE_PRIVATE).edit().putBoolean("askedForCamera", true).apply()
-        if (granted) connectCamera()
-        render()
+        cameraWanted = granted
+        cameraStatus.setText(if (granted) R.string.game_camera_starting else R.string.game_camera_denied)
+        if (granted) connectPreview()
+        renderDeviceControls()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val bars = SystemBarStyle.dark(Color.rgb(14, 20, 24))
-        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
-        askedForPermission = getPreferences(MODE_PRIVATE).getBoolean("askedForCamera", false)
-        createScreen()
-        previewView.previewStreamState.observe(this) { state ->
-            streaming = camera != null && state == PreviewView.StreamState.STREAMING
-            if (streaming) cameraError = false
-            if (!streaming && active) stopDemo()
-            render()
-        }
-        previewView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> connectCamera() }
-        render()
+        buildScreen()
+        renderGame()
+        renderDeviceControls()
     }
 
     override fun onResume() {
         super.onResume()
         foreground = true
-        connectCamera()
-        render()
+        connectPreview()
+        renderDeviceControls()
     }
 
     override fun onPause() {
         foreground = false
-        stopDemo()
+        cameraWanted = false
+        releasePreview()
+        cameraStatus.setText(R.string.game_camera_off)
+        renderDeviceControls()
         super.onPause()
     }
 
     override fun onStop() {
-        releaseCamera()
+        releasePreview()
         super.onStop()
     }
 
-    override fun onDestroy() {
-        analysisExecutor.shutdown()
-        super.onDestroy()
+    private fun hasPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    private fun togglePreview() {
+        if (!foreground) return
+        if (cameraWanted) {
+            cameraWanted = false
+            releasePreview()
+            cameraStatus.setText(R.string.game_camera_off)
+        } else if (!hasPermission()) {
+            cameraPermission.launch(Manifest.permission.CAMERA)
+        } else {
+            cameraWanted = true
+            connectPreview()
+        }
+        renderDeviceControls()
     }
 
-    private fun connectCamera() {
-        if (!foreground || !hasCameraPermission() || camera != null ||
-            unavailable || cameraError
-        ) return
-        val viewPort = previewView.viewPort ?: return
-        val cameraProvider = provider
-        if (cameraProvider == null) {
-            loadCameraProvider()
+    private fun connectPreview() {
+        if (!foreground || !cameraWanted || !hasPermission() || camera != null) return
+        val p = provider
+        if (p == null) {
+            if (loading) return
+            loading = true
+            cameraStatus.setText(R.string.game_camera_starting)
+            val future = ProcessCameraProvider.getInstance(this)
+            future.addListener({
+                loading = false
+                if (isDestroyed) return@addListener
+                try {
+                    provider = future.get()
+                    connectPreview()
+                } catch (_: Exception) {
+                    failPreview()
+                }
+            }, ContextCompat.getMainExecutor(this))
             return
         }
-
-        val selector = CameraSelector.DEFAULT_BACK_CAMERA
         try {
-            if (!cameraProvider.hasCamera(selector)) {
-                unavailable = true
-                render()
+            val selector = CameraSelector.DEFAULT_BACK_CAMERA
+            if (!p.hasCamera(selector)) {
+                failPreview()
                 return
             }
-            val preview = Preview.Builder().build().apply {
-                setSurfaceProvider(previewView.surfaceProvider)
+            val newPreview = Preview.Builder().build()
+            newPreview.setSurfaceProvider(previewView.surfaceProvider)
+            preview = newPreview
+            val bound = p.bindToLifecycle(this, selector, newPreview)
+            camera = bound
+            bound.cameraInfo.cameraState.observe(this) { state ->
+                if (camera === bound && state.error != null) failPreview()
             }
-            val imageAnalysis = ImageAnalysis.Builder()
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .build()
-            val useCases = UseCaseGroup.Builder()
-                .setViewPort(viewPort)
-                .addUseCase(preview)
-                .addUseCase(imageAnalysis)
-                .build()
-            this.preview = preview
-            analysis = imageAnalysis
-            val boundCamera = cameraProvider.bindToLifecycle(this, selector, useCases)
-            camera = boundCamera
-            boundCamera.cameraInfo.cameraState.observe(this) { state ->
-                if (camera === boundCamera && state.error != null) {
-                    cameraError = true
-                    streaming = false
-                    stopDemo()
-                }
+            bound.cameraInfo.torchState.observe(this) { renderDeviceControls() }
+            if (camera === bound) {
+                previewView.visibility = View.VISIBLE
+                cameraStatus.setText(R.string.game_camera_on)
             }
         } catch (_: Exception) {
-            cameraError = true
-            releaseCamera()
+            failPreview()
         }
-        render()
+        renderDeviceControls()
     }
 
-    private var loadingProvider = false
-
-    private fun loadCameraProvider() {
-        if (loadingProvider) return
-        loadingProvider = true
-        val request = ProcessCameraProvider.getInstance(this)
-        request.addListener({
-            loadingProvider = false
-            if (lifecycle.currentState == Lifecycle.State.DESTROYED) return@addListener
-            try {
-                provider = request.get()
-                connectCamera()
-            } catch (_: Exception) {
-                cameraError = true
-            }
-            render()
-        }, uiExecutor)
-    }
-
-    private fun releaseCamera() {
-        stopDemo(reportTorchFailure = false)
-        camera?.cameraInfo?.cameraState?.removeObservers(this)
-        camera = null
-        streaming = false
-        provider?.unbind(*listOfNotNull(preview, analysis).toTypedArray())
-        preview = null
-        analysis = null
-        render()
-    }
-
-    private fun onAction() {
-        when {
-            !hasCameraPermission() && permissionRequiresSettings() -> {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            }
-            !hasCameraPermission() -> requestCamera.launch(Manifest.permission.CAMERA)
-            cameraError -> {
-                releaseCamera()
-                cameraError = false
-                flashError = null
-                connectCamera()
-            }
-            active -> stopDemo()
-            streaming -> startDemo()
-        }
-    }
-
-    private fun startDemo() {
-        val imageAnalysis = analysis ?: return
-        if (!foreground) return
-        active = true
-        calibrated = false
-        val currentSession = ++session
-        imageAnalysis.setAnalyzer(analysisExecutor, LuminanceAnalyzer { result ->
-            runOnUiThread {
-                if (active && foreground && session == currentSession) {
-                    calibrated = true
-                    if (result == OpticalButtonDetector.Result.ACTIVATED) activateButton()
-                    render()
+    // Only the explicit, independent flashlight button invokes this method.
+    private fun toggleLamp() {
+        val bound = camera ?: return
+        if (!foreground || !bound.cameraInfo.hasFlashUnit() || lampPending) return
+        val next = bound.cameraInfo.torchState.value != androidx.camera.core.TorchState.ON
+        lampPending = true
+        renderDeviceControls()
+        try {
+            val future = bound.cameraControl.enableTorch(next)
+            future.addListener({
+                if (camera !== bound) return@addListener
+                lampPending = false
+                try {
+                    future.get()
+                } catch (_: Exception) {
+                    failPreview()
                 }
-            }
-        })
-        render()
-    }
-
-    private fun stopDemo(reportTorchFailure: Boolean = true) {
-        ++session
-        active = false
-        confirmed = false
-        analysis?.clearAnalyzer()
-        handler.removeCallbacks(finishPulse)
-        turnOffTorch(reportTorchFailure)
-        render()
-    }
-
-    private var torchRequested = false
-
-    private fun activateButton() {
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastPulseAt < MIN_PULSE_INTERVAL_MS) return
-        lastPulseAt = now
-        confirmed = true
-        handler.postDelayed(finishPulse, PULSE_MS)
-        val currentCamera = camera ?: return
-        if (!currentCamera.cameraInfo.hasFlashUnit() || flashError != null) return
-
-        torchRequested = true
-        val request = currentCamera.cameraControl.enableTorch(true)
-        val currentSession = session
-        request.addListener({
-            if (currentSession != session || camera !== currentCamera || !torchRequested) return@addListener
-            try {
-                request.get()
-            } catch (_: Exception) {
-                flashError = R.string.flash_error
-                turnOffTorch(reportFailure = true)
-                render()
-            }
-        }, uiExecutor)
-    }
-
-    private fun turnOffTorch(reportFailure: Boolean) {
-        if (!torchRequested) return
-        torchRequested = false
-        val currentCamera = camera ?: return
-        val request = currentCamera.cameraControl.enableTorch(false)
-        if (!reportFailure) return
-        request.addListener({
-            if (camera !== currentCamera || torchRequested) return@addListener
-            try {
-                request.get()
-            } catch (_: Exception) {
-                // Release the camera if its torch no longer accepts requests.
-                releaseCamera()
-                flashError = R.string.flash_off_error
-                cameraError = true
-                render()
-            }
-        }, uiExecutor)
-    }
-
-    private fun render() {
-        val permission = hasCameraPermission()
-        status.setText(when {
-            !permission && askedForPermission -> R.string.permission_denied
-            !permission -> R.string.permission_needed
-            unavailable -> R.string.camera_unavailable
-            cameraError -> R.string.camera_error
-            !streaming -> R.string.camera_starting
-            confirmed -> R.string.activated
-            active && !calibrated -> R.string.calibrating
-            active -> R.string.active
-            else -> R.string.ready
-        })
-
-        val flashMessage = flashError ?: camera?.let {
-            if (it.cameraInfo.hasFlashUnit()) null else R.string.active_without_flash
+                renderDeviceControls()
+            }, ContextCompat.getMainExecutor(this))
+        } catch (_: Exception) {
+            failPreview()
         }
-        flashStatus.visibility = if (flashMessage == null) View.INVISIBLE else View.VISIBLE
-        flashStatus.setText(flashMessage ?: R.string.active_without_flash)
-
-        action.setText(when {
-            !permission && permissionRequiresSettings() -> R.string.open_settings
-            !permission -> R.string.grant_camera
-            cameraError -> R.string.retry_camera
-            active -> R.string.stop_demo
-            else -> R.string.start_demo
-        })
-        action.isEnabled = foreground && (!permission || cameraError || streaming || active)
-        overlay.active = active
-        overlay.confirmed = confirmed
     }
 
-    private fun hasCameraPermission() =
-        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED
-
-    private fun permissionRequiresSettings() =
-        askedForPermission && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
-
-    private fun createScreen() {
-        val background = Color.rgb(14, 20, 24)
-        val text = Color.rgb(240, 246, 245)
-        val secondary = Color.rgb(169, 189, 188)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(background)
+    private fun releasePreview() {
+        val bound = camera
+        camera = null
+        lampPending = false
+        bound?.cameraInfo?.cameraState?.removeObservers(this)
+        bound?.cameraInfo?.torchState?.removeObservers(this)
+        try {
+            if (bound?.cameraInfo?.hasFlashUnit() == true) bound.cameraControl.enableTorch(false)
+        } catch (_: Exception) {
+            // Unbinding below releases the camera even if a torch request fails.
+        } finally {
+            preview?.let { provider?.unbind(it) }
+            preview = null
+            previewView.visibility = View.INVISIBLE
         }
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, windowInsets ->
-            val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
+    }
+
+    private fun failPreview() {
+        cameraWanted = false
+        releasePreview()
+        cameraStatus.setText(R.string.game_camera_failed)
+        renderDeviceControls()
+    }
+
+    private fun renderDeviceControls() {
+        cameraButton.setText(if (cameraWanted) R.string.game_camera_disable else R.string.game_camera_enable)
+        cameraButton.isEnabled = foreground
+        val bound = camera
+        lampButton.isEnabled = foreground && !lampPending && bound?.cameraInfo?.hasFlashUnit() == true
+        lampButton.setText(if (bound?.cameraInfo?.torchState?.value == androidx.camera.core.TorchState.ON)
+            R.string.game_lamp_disable else R.string.game_lamp_enable)
+    }
+
+    private fun renderGame() {
+        seal.refresh()
+        val spell = draft.resolve()
+        formula.text = when {
+            spell != null -> getString(R.string.game_formula_found, spell.displayName, spell.manaCost)
+            draft.complete -> getString(R.string.game_formula_unknown)
+            else -> getString(R.string.game_formula_help)
+        }
+    }
+
+    private fun buildScreen() {
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(13, 20, 29)) }
+        previewView = PreviewView(this).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            visibility = View.INVISIBLE
+            contentDescription = getString(R.string.game_camera_background)
+        }
+        root.addView(previewView, FrameLayout.LayoutParams(-1, -1))
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(layout, FrameLayout.LayoutParams(-1, -1))
+        ViewCompat.setOnApplyWindowInsetsListener(layout) { view, windowInsets ->
+            val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout())
             view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
             windowInsets
         }
-
-        val title = TextView(this).apply {
-            setText(R.string.screen_title)
-            setTextColor(text)
-            textSize = 23f
-            setPadding(dp(20), dp(10), dp(20), dp(12))
-        }
-        root.addView(title)
-
-        val viewfinder = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
-        }
-        previewView = PreviewView(this).apply {
-            scaleType = PreviewView.ScaleType.FILL_CENTER
-            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            contentDescription = getString(R.string.viewfinder_description)
-        }
-        overlay = ButtonOverlay(this)
-        viewfinder.addView(previewView, FrameLayout.LayoutParams(-1, -1))
-        viewfinder.addView(overlay, FrameLayout.LayoutParams(-1, -1))
-        root.addView(viewfinder, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(10))
-        }
-        status = TextView(this).apply {
-            setTextColor(text)
-            textSize = 16f
-            minLines = 3
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
-        flashStatus = TextView(this).apply {
-            setTextColor(secondary)
+        fun label(): TextView = TextView(this).apply {
+            setTextColor(Color.rgb(245, 232, 199))
             textSize = 14f
-            minLines = 2
-            setPadding(0, dp(4), 0, 0)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setBackgroundColor(0xe01a222b.toInt())
         }
-        action = Button(this).apply {
-            minHeight = dp(48)
+        fun control(textRes: Int, action: () -> Unit): Button = Button(this).apply {
+            setText(textRes)
             isAllCaps = false
-            setOnClickListener { onAction() }
+            textSize = 12f
+            setOnClickListener { action() }
         }
-        controls.addView(status)
-        controls.addView(flashStatus)
-        controls.addView(action, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(6)
+        val entity = world.selected
+        val top = label().apply {
+            text = getString(R.string.game_entity, entity?.resources?.health?.current ?: 0,
+                entity?.resources?.shield?.current ?: 0)
+        }
+        layout.addView(top)
+        // The entire seal is an on-screen puzzle, independent of the preview.
+        seal = SealHud(this, draft, { draft.choose(it); renderGame() },
+            { draft.add(it); renderGame() })
+        layout.addView(seal, LinearLayout.LayoutParams(-1, 0, 1f))
+        val player = world.player
+        layout.addView(label().apply {
+            text = getString(R.string.game_resources, player.health.current, player.health.maximum,
+                player.manaHalf.current / 2, player.manaHalf.maximum / 2, player.shield.current)
         })
-        root.addView(controls)
+        formula = label()
+        layout.addView(formula)
+        val puzzleControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        puzzleControls.addView(control(R.string.game_close_figure) { draft.close(); renderGame() },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        puzzleControls.addView(control(R.string.game_clear_formula) { draft.clear(); renderGame() },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        layout.addView(puzzleControls)
+        cameraStatus = label().apply { setText(R.string.game_camera_off) }
+        layout.addView(cameraStatus)
+        val deviceControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        cameraButton = control(R.string.game_camera_enable) { togglePreview() }
+        lampButton = control(R.string.game_lamp_enable) { toggleLamp() }
+        deviceControls.addView(cameraButton, LinearLayout.LayoutParams(0, -2, 1f))
+        deviceControls.addView(lampButton, LinearLayout.LayoutParams(0, -2, 1f))
+        layout.addView(deviceControls)
         setContentView(root)
     }
 
-    private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
-
-    private companion object {
-        const val PULSE_MS = 300L
-        const val MIN_PULSE_INTERVAL_MS = 2500L
-        var lastPulseAt = -MIN_PULSE_INTERVAL_MS
-    }
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + .5f).toInt()
 }
