@@ -3,6 +3,20 @@ package io.github.devileyes.opticaldemo
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Path
+import android.content.res.ColorStateList
+import android.view.Gravity
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import io.github.devileyes.opticaldemo.game.Pool
+import io.github.devileyes.opticaldemo.game.Resources
+import io.github.devileyes.opticaldemo.game.ActiveEffectStatus
+import io.github.devileyes.opticaldemo.game.SpellCatalog
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -41,6 +55,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var artMenu: ArtMenuView
     private lateinit var grimoire: GrimoireView
     private lateinit var infoSection: LinearLayout
+    private lateinit var entityBars: LinearLayout
+    private lateinit var playerBars: LinearLayout
+    private lateinit var effectRows: LinearLayout
+    private lateinit var effectScroll: ScrollView
     private val tick = object : Runnable {
         override fun run() {
             if (!foreground || !gameVisible || !clock.active) return
@@ -52,6 +70,7 @@ class MainActivity : ComponentActivity() {
                 updateCastRing()
                 seal.resultColor = if (spell != null) 0xffe0c782.toInt() else 0xffa38c86.toInt()
                 seal.refresh()
+                renderHud()
             } else {
                 updateCastRing()
                 handler.postDelayed(this, 16L)
@@ -267,6 +286,7 @@ class MainActivity : ComponentActivity() {
         gameVisible = true
         menuLayout.visibility = View.GONE
         gameLayout.visibility = View.VISIBLE
+        renderHud()
         clock.resume(SystemClock.elapsedRealtime())
         handler.removeCallbacks(tick)
         handler.post(tick)
@@ -292,6 +312,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderGame() {
+        renderHud()
         updateCastRing()
         seal.refresh()
         formula.setText(if (clock.active) R.string.game_formula_drawing else R.string.game_formula_help)
@@ -329,11 +350,20 @@ class MainActivity : ComponentActivity() {
             textSize = 12f
             setOnClickListener { action() }
         }
-        val entity = world.selected
-        val top = label().apply {
-            text = getString(R.string.game_entity, entity?.resources?.health?.current ?: 0,
-                entity?.resources?.shield?.current ?: 0)
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            setBackgroundColor(0xe01a222b.toInt())
         }
+        top.addView(label().apply { text = "Сущность · Рысьминог"; textSize = 14f })
+        entityBars = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        top.addView(entityBars)
+        top.addView(label().apply { text = "Активные эффекты"; textSize = 12f })
+        effectRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        effectScroll = ScrollView(this).apply {
+            addView(effectRows, FrameLayout.LayoutParams(-1, -2))
+        }
+        top.addView(effectScroll, LinearLayout.LayoutParams(-1, dp(24)))
         layout.addView(top)
         // The entire seal is an on-screen puzzle, independent of the preview.
         seal = SealHud(this, draft, {
@@ -356,27 +386,30 @@ class MainActivity : ComponentActivity() {
         sealLayers.addView(seal, FrameLayout.LayoutParams(-1, -1))
         sealLayers.addView(castRing, FrameLayout.LayoutParams(-1, -1))
         layout.addView(sealLayers, LinearLayout.LayoutParams(-1, 0, 1f))
-        val player = world.player
-        layout.addView(label().apply {
-            text = getString(R.string.game_resources, player.health.current, player.health.maximum,
-                player.manaHalf.current / 2, player.manaHalf.maximum / 2, player.shield.current)
-        })
         formula = label()
         layout.addView(formula)
-        val puzzleControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        puzzleControls.addView(control(R.string.game_menu) { showMenu() },
-            LinearLayout.LayoutParams(0, -2, 1f))
-        puzzleControls.addView(control(R.string.game_clear_formula) { clock.clear(); handler.removeCallbacks(tick); draft.clear(); seal.clearTrace(); renderGame() },
-            LinearLayout.LayoutParams(0, -2, 1f))
-        layout.addView(puzzleControls)
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setBackgroundColor(0xe01a222b.toInt())
+        }
+        playerBars = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        bottom.addView(playerBars, LinearLayout.LayoutParams(0, -2, 1f))
+        val menuButton = ImageButton(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = getString(R.string.game_menu)
+            setImageBitmap(pentagramArtwork())
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setOnClickListener { showMenu() }
+        }
+        bottom.addView(menuButton, LinearLayout.LayoutParams(dp(72), dp(72)))
+        layout.addView(bottom)
+        // The approved gameplay HUD has one menu button only. No new device actions.
         cameraStatus = label().apply { setText(R.string.game_camera_off) }
-        layout.addView(cameraStatus)
-        val deviceControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         cameraButton = control(R.string.game_camera_enable) { togglePreview() }
         lampButton = control(R.string.game_lamp_enable) { toggleLamp() }
-        deviceControls.addView(cameraButton, LinearLayout.LayoutParams(0, -2, 1f))
-        deviceControls.addView(lampButton, LinearLayout.LayoutParams(0, -2, 1f))
-        layout.addView(deviceControls)
         menuLayout = FrameLayout(this).apply { setBackgroundColor(Color.rgb(13,20,29)) }
         ViewCompat.setOnApplyWindowInsetsListener(menuLayout) { view, windowInsets ->
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or
@@ -410,6 +443,85 @@ class MainActivity : ComponentActivity() {
         root.addView(menuLayout, FrameLayout.LayoutParams(-1,-1))
         gameLayout.visibility = View.GONE
         setContentView(root)
+    }
+
+    private fun pentagramArtwork(): Bitmap {
+        val source = assets.open("art09/hud/bottom_navigation_skin.png").use {
+            requireNotNull(BitmapFactory.decodeStream(it))
+        }
+        // Isolate the existing central medallion; clip off the adjoining decorative rails.
+        val result = Bitmap.createBitmap(140, 140, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        val circle = Path().apply { addCircle(70f, 70f, 70f, Path.Direction.CW) }
+        canvas.clipPath(circle)
+        canvas.drawBitmap(source, -400f, -1463f, null)
+        return result
+    }
+
+    private fun renderHud() {
+        val selected = world.selected
+        renderBars(entityBars, selected?.resources)
+        renderBars(playerBars, world.player)
+        renderEffectRows(selected?.activeEffects.orEmpty())
+    }
+
+    private fun renderBars(panel: LinearLayout, values: Resources?) {
+        panel.removeAllViews()
+        fun addBar(name: String, pool: Pool?, tint: Int, halfUnits: Boolean = false) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            fun textLabel(value: String) = TextView(this).apply {
+                text = value
+                textSize = 12f
+                setTextColor(0xfff5e8c7.toInt())
+                gravity = Gravity.CENTER_VERTICAL
+                setSingleLine(true)
+            }
+            fun number(value: Int): String =
+                if (!halfUnits) value.toString() else (value / 2).toString() + if (value % 2 == 0) "" else ",5"
+            val caption = textLabel(name)
+            row.addView(caption, LinearLayout.LayoutParams(dp(66), dp(22)))
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = (pool?.maximum ?: 0).coerceAtLeast(1)
+                progress = pool?.current ?: 0
+                progressTintList = ColorStateList.valueOf(tint)
+                progressBackgroundTintList = ColorStateList.valueOf(0xff3d4149.toInt())
+                contentDescription = name
+            }
+            row.addView(bar, LinearLayout.LayoutParams(0, dp(12), 1f))
+            val amount = textLabel(pool?.let { number(it.current) + "/" + number(it.maximum) } ?: "—").apply {
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            }
+            row.addView(amount, LinearLayout.LayoutParams(dp(70), dp(22)))
+            panel.addView(row)
+        }
+        addBar("Здоровье", values?.health, 0xffb83c3c.toInt())
+        addBar("Щит", values?.shield, 0xffd6a74f.toInt())
+        addBar("Мана", values?.manaHalf, 0xff70b9d2.toInt(), true)
+    }
+
+    private fun renderEffectRows(effects: List<ActiveEffectStatus>) {
+        effectRows.removeAllViews()
+        val active = effects.filter { it.remainingMillis > 0L }
+        fun line(value: String) {
+            effectRows.addView(TextView(this).apply {
+                text = value
+                textSize = 12f
+                setTextColor(0xfff5e8c7.toInt())
+                setPadding(dp(4), 0, dp(4), 0)
+            }, LinearLayout.LayoutParams(-1, dp(22)))
+        }
+        if (active.isEmpty()) line("Нет активных эффектов")
+        else active.forEach { effect ->
+            val name = SpellCatalog.definitions.first { it.id == effect.spellId }.displayName
+            val seconds = effect.remainingMillis / 1000L + if (effect.remainingMillis % 1000L == 0L) 0L else 1L
+            line(name + " · " + seconds + " с")
+        }
+        effectScroll.layoutParams = effectScroll.layoutParams.apply {
+            height = dp(active.size.coerceIn(1, 3) * 22)
+        }
     }
 
     private fun showInfoSection(id: String) {
