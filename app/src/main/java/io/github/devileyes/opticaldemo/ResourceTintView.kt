@@ -19,6 +19,7 @@ class ResourceTintView(context: Context) : View(context) {
     private val envelope = CueEnvelope()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var lastCueAt: Long? = null
+    private var pausedAt: Long? = null
 
     init {
         isClickable = false
@@ -27,7 +28,7 @@ class ResourceTintView(context: Context) : View(context) {
     }
 
     fun showCue(cue: ResourceCue) {
-        if (!isShown || !isAttachedToWindow) return
+        if (pausedAt != null || !isShown || !isAttachedToWindow) return
         if (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled()) return
         val now = SystemClock.elapsedRealtime()
         val previous = lastCueAt
@@ -35,6 +36,19 @@ class ResourceTintView(context: Context) : View(context) {
         if (previous != null && now - previous < 650L) return
         lastCueAt = now
         envelope.show(cue, now)
+        invalidate()
+    }
+    fun pauseEffects(now: Long) {
+        if (pausedAt != null) return
+        pausedAt = now
+        envelope.pause(now)
+        invalidate()
+    }
+    fun resumeEffects(now: Long) {
+        val frozen = pausedAt ?: return
+        lastCueAt = lastCueAt?.plus((now - frozen).coerceAtLeast(0L))
+        pausedAt = null
+        envelope.resume(now)
         invalidate()
     }
     fun stopEffects() {
@@ -58,6 +72,6 @@ class ResourceTintView(context: Context) : View(context) {
             floatArrayOf(0f, .43f, 1f), Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         paint.shader = null
-        postInvalidateOnAnimation()
+        if (pausedAt == null) postInvalidateOnAnimation()
     }
 }

@@ -34,7 +34,17 @@ object ResourceCues {
 class CueEnvelope {
     private var cue: ResourceCue? = null
     private var started = 0L
+    private var pausedAt: Long? = null
+    fun pause(now: Long) {
+        if (pausedAt == null) pausedAt = now
+    }
+    fun resume(now: Long) {
+        val frozen = pausedAt ?: return
+        started += (now - frozen).coerceAtLeast(0L)
+        pausedAt = null
+    }
     fun show(value: ResourceCue, now: Long) {
+        if (pausedAt != null) return
         val active = sample(now)
         if (active != null && value.priority < active.first.priority) return
         if (active?.first == value) return
@@ -44,7 +54,7 @@ class CueEnvelope {
     fun clear() { cue = null }
     fun sample(now: Long): Pair<ResourceCue, Int>? {
         val current = cue ?: return null
-        val elapsed = (now - started).coerceAtLeast(0)
+        val elapsed = ((pausedAt ?: now) - started).coerceAtLeast(0)
         if (elapsed >= current.durationMs) { clear(); return null }
         val remaining = 1.0 - elapsed.toDouble() / current.durationMs
         return current to (current.peakAlpha * remaining * remaining).toInt().coerceIn(0, 48)

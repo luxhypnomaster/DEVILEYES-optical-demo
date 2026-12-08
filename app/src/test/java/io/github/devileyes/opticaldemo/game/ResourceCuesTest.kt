@@ -35,4 +35,19 @@ class ResourceCuesTest {
         e.clear()
         assertNull(e.sample(502))
     }
+
+    @Test fun envelopeResumesFromFrozenPresentationTime() {
+        val e = CueEnvelope()
+        e.show(ResourceCue.HEALTH_LOSS, 100L)
+        e.pause(200L)
+        val frozen = e.sample(200L)
+        assertEquals(27, frozen?.second)
+        e.show(ResourceCue.SHIELD_GAIN, 9000L)
+        assertEquals(frozen, e.sample(9000L))
+        e.pause(9100L)
+        e.resume(9200L)
+        assertEquals(frozen, e.sample(9200L))
+        assertEquals(12, e.sample(9300L)?.second)
+        assertNull(e.sample(9500L))
+    }
 }

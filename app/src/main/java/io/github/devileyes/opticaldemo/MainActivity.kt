@@ -89,11 +89,14 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun startManaRegen() {
-        session.resume()
-        sessionAnchorMs = SystemClock.elapsedRealtime()
         handler.removeCallbacks(regenTick)
+        if (!foreground || !gameVisible) return
+        val now = SystemClock.elapsedRealtime()
+        session.resume()
+        sessionAnchorMs = now
+        resourceTint.resumeEffects(now)
         rysminogScene.renderScene(session.scene)
-        if (foreground && gameVisible) handler.post(regenTick)
+        handler.post(regenTick)
     }
     private val tick = object : Runnable {
         override fun run() {
@@ -325,7 +328,8 @@ class MainActivity : ComponentActivity() {
         clock.pause(now)
         handler.removeCallbacks(tick)
         seal.endStroke()
-        resourceTint.stopEffects()
+        resourceTint.pauseEffects(now)
+        updateCastRing()
     }
 
     private fun showMenu() {

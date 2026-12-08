@@ -83,4 +83,43 @@ class EpisodeLifecycleTest {
         assertTrue(RysminogTimeline.sceneFrame(SceneSnapshot(ScenePhase.ESSENCE_IDLE, 5800L))!!.endsWith("06_essence_idle/000.png"))
         assertTrue(RysminogTimeline.sceneFrame(SceneSnapshot(ScenePhase.ESSENCE_ABSORPTION, 2999L))!!.endsWith("07_essence_absorption/029.png"))
     }
+
+    @Test fun pauseImmediatelyBeforeFirstPortalPreservesRemainingMillisecond() {
+        val s = VirtualSession()
+        s.advance(6999L, false)
+        s.pause()
+        s.advance(60000L, false)
+        assertEquals(ScenePhase.WAITING, s.scene.phase)
+        assertEquals(6999L, s.activeMs)
+        s.resume()
+        s.advance(1L, false)
+        assertEquals(ScenePhase.SPAWN, s.scene.phase)
+        assertEquals(0L, s.scene.elapsedMs)
+    }
+    @Test fun pauseDuringAbsorptionAndCastPreservesBothDeadlines() {
+        val s = ready()
+        finishEntity(s)
+        s.advance(6000L, true)
+        s.setPlayerMana(Pool(0, 56))
+        assertTrue(s.tryAbsorb())
+        val clock = PuzzleClock()
+        clock.start(1000L)
+        s.advance(2999L, true)
+        clock.pause(3999L)
+        s.pause()
+        val snapshot = s.scene
+        s.advance(90000L, true)
+        assertEquals(snapshot, s.scene)
+        assertEquals(1, s.episode)
+        assertFalse(s.tryAbsorb())
+        assertFalse(clock.finishIfDue(93999L))
+        s.resume()
+        clock.resume(93999L)
+        s.advance(1L, true)
+        assertEquals(2, s.episode)
+        assertEquals(10, s.world.player.manaHalf.current)
+        assertFalse(clock.finishIfDue(95999L))
+        assertTrue(clock.finishIfDue(96000L))
+        assertFalse(clock.finishIfDue(96001L))
+    }
 }
