@@ -241,7 +241,7 @@ class GrimoireView(context: Context, private val returnToMenu: () -> Unit) : Fra
         panel.addView(title)
         val scroll = ScrollView(context).apply { isFillViewport = false }
         val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(content,ScrollView.LayoutParams(-1,-2))
+        scroll.addView(content,FrameLayout.LayoutParams(-1,-2))
         if (index == 0) {
             content.addView(text("Четыре принципа: Свет, Жизнь, Тьма и Смерть. Вымышленные формулы действуют только в игре.",16f))
             content.addView(ElementLegend(context), LinearLayout.LayoutParams(-1,context.dpArt(82)))
