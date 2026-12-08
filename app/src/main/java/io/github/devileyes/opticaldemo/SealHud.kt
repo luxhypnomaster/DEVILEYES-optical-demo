@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
+import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.Button
@@ -40,6 +41,7 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     private var ink: Path? = null
     private var inkColor = gold
     var resultColor: Int? = null
+    var onPrincipleVisualChanged: (() -> Unit)? = null
 
     init {
         setWillNotDraw(false)
@@ -104,18 +106,24 @@ class SealHud(context: Context, private val draft: FormulaPreview,
             val y = (artTop + b[1] * scale).toInt()
             child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
         }
+        onPrincipleVisualChanged?.invoke()
+    }
+    // Same bounds as the existing medallions; the overlay never changes touch geometry.
+    fun selectedMedallionBounds(): RectF? {
+        val index = powers.indexOf(draft.principle)
+        if (index < 0) return null
+        val child = getChildAt(index)
+        if (child.width <= 0 || child.height <= 0) return null
+        return RectF(child.left.toFloat(), child.top.toFloat(), child.right.toFloat(), child.bottom.toFloat())
     }
     fun refresh() {
         powers.forEachIndexed { i, power ->
             val child = getChildAt(i)
             val chosen = draft.principle == power
             child.isSelected = chosen
-            child.background = if (chosen) android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(0x20ffe19b)
-                setStroke(dp(3).toInt().coerceAtLeast(1), 0xffffe19b.toInt())
-            } else null
+            child.background = null
         }
+        onPrincipleVisualChanged?.invoke()
         invalidate()
     }
     fun clearTrace() {

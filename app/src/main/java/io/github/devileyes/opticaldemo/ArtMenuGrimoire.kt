@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
@@ -339,7 +340,21 @@ class GrimoireView(context: Context, private val returnToMenu: () -> Unit) : Fra
 }
 
 /** Decorative artwork only; it has no touch or device control. */
-fun ornamentalHud(context: Context): ImageView = ImageView(context).apply {
+fun ornamentalHud(context: Context, selectedBounds: () -> RectF? = { null }): ImageView =
+    object : ImageView(context) {
+        private val halo = requireNotNull(BitmapFactory.decodeResource(resources, R.drawable.principle_active_halo))
+        private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        override fun onDraw(canvas: Canvas) {
+            selectedBounds()?.let { bounds ->
+                // 07 QC: layer diameter 1.6x medallion width; shared center.
+                val radius = bounds.width() * .8f
+                val x = bounds.centerX()
+                val y = bounds.centerY()
+                canvas.drawBitmap(halo, null, RectF(x - radius, y - radius, x + radius, y + radius), haloPaint)
+            }
+            super.onDraw(canvas) // original medallions and frame remain above the glow
+        }
+    }.apply {
     val source=context.art("hud/ornamental_frame.png")
     // Verified alpha bounding box from the 09 candidate; no dynamic elements are baked in.
     val cropped=Bitmap.createBitmap(source,19,311,904,885)

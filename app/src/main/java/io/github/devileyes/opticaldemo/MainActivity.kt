@@ -477,7 +477,9 @@ class MainActivity : ComponentActivity() {
         rysminogScene = RysminogSceneView(this)
         sealLayers.addView(rysminogScene, FrameLayout.LayoutParams(-1, -1))
         castRing = CastRingView(this)
-        sealLayers.addView(ornamentalHud(this), FrameLayout.LayoutParams(-1, -1))
+        val ornament = ornamentalHud(this) { seal.selectedMedallionBounds() }
+        seal.onPrincipleVisualChanged = { ornament.invalidate() }
+        sealLayers.addView(ornament, FrameLayout.LayoutParams(-1, -1))
         sealLayers.addView(seal, FrameLayout.LayoutParams(-1, -1))
         sealLayers.addView(castRing, FrameLayout.LayoutParams(-1, -1))
         layout.addView(sealLayers, LinearLayout.LayoutParams(-1, 0, 1f))
