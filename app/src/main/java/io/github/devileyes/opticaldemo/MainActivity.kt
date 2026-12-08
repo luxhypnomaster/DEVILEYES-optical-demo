@@ -26,6 +26,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.devileyes.opticaldemo.game.FormulaPreview
 import io.github.devileyes.opticaldemo.game.GameWorld
+import io.github.devileyes.opticaldemo.game.Principle
 
 class MainActivity : ComponentActivity() {
     private val world = GameWorld().spawn("virtual-001")
@@ -46,18 +47,19 @@ class MainActivity : ComponentActivity() {
                 formula.text = if (spell != null) getString(R.string.game_formula_found, spell.displayName, spell.manaCost) else getString(R.string.game_formula_unknown)
                 draft.clear()
                 seal.endStroke()
-                seal.progress = 0f
+                updateCastRing()
                 seal.resultColor = if (spell != null) 0xffe0c782.toInt() else 0xffa38c86.toInt()
                 seal.refresh()
             } else {
-                seal.progress = clock.progress(SystemClock.elapsedRealtime())
-                seal.invalidate()
+                updateCastRing()
                 handler.postDelayed(this, 16L)
             }
         }
     }
     private lateinit var previewView: PreviewView
     private lateinit var seal: SealHud
+    private lateinit var castRing: CastRingView
+    private lateinit var resourceTint: ResourceTintView
     private lateinit var formula: TextView
     private lateinit var cameraStatus: TextView
     private lateinit var cameraButton: Button
@@ -242,6 +244,7 @@ class MainActivity : ComponentActivity() {
         clock.pause(SystemClock.elapsedRealtime())
         handler.removeCallbacks(tick)
         seal.endStroke()
+        resourceTint.stopEffects()
     }
 
     private fun showMenu() {
@@ -272,7 +275,19 @@ class MainActivity : ComponentActivity() {
         renderDeviceControls()
     }
 
+    private fun updateCastRing() {
+        val color = when (draft.principle) {
+            Principle.DEATH -> Color.WHITE
+            Principle.LIGHT -> 0xffffe39b.toInt()
+            Principle.DARKNESS -> 0xff9a70e4.toInt()
+            Principle.LIFE -> 0xff62cf82.toInt()
+            null -> Color.TRANSPARENT
+        }
+        castRing.render(clock.active, clock.progress(SystemClock.elapsedRealtime()), color)
+    }
+
     private fun renderGame() {
+        updateCastRing()
         seal.refresh()
         formula.setText(if (clock.active) R.string.game_formula_drawing else R.string.game_formula_help)
     }
@@ -286,6 +301,8 @@ class MainActivity : ComponentActivity() {
             contentDescription = getString(R.string.game_camera_background)
         }
         root.addView(previewView, FrameLayout.LayoutParams(-1, -1))
+        resourceTint = ResourceTintView(this)
+        root.addView(resourceTint, FrameLayout.LayoutParams(-1, -1))
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         gameLayout = layout
         root.addView(layout, FrameLayout.LayoutParams(-1, -1))
@@ -328,7 +345,11 @@ class MainActivity : ComponentActivity() {
                 draft.add(it)
             }
         })
-        layout.addView(seal, LinearLayout.LayoutParams(-1, 0, 1f))
+        val sealLayers = FrameLayout(this)
+        castRing = CastRingView(this)
+        sealLayers.addView(seal, FrameLayout.LayoutParams(-1, -1))
+        sealLayers.addView(castRing, FrameLayout.LayoutParams(-1, -1))
+        layout.addView(sealLayers, LinearLayout.LayoutParams(-1, 0, 1f))
         val player = world.player
         layout.addView(label().apply {
             text = getString(R.string.game_resources, player.health.current, player.health.maximum,
@@ -339,7 +360,7 @@ class MainActivity : ComponentActivity() {
         val puzzleControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         puzzleControls.addView(control(R.string.game_menu) { showMenu() },
             LinearLayout.LayoutParams(0, -2, 1f))
-        puzzleControls.addView(control(R.string.game_clear_formula) { clock.clear(); handler.removeCallbacks(tick); draft.clear(); seal.progress = 0f; seal.clearTrace(); renderGame() },
+        puzzleControls.addView(control(R.string.game_clear_formula) { clock.clear(); handler.removeCallbacks(tick); draft.clear(); seal.clearTrace(); renderGame() },
             LinearLayout.LayoutParams(0, -2, 1f))
         layout.addView(puzzleControls)
         cameraStatus = label().apply { setText(R.string.game_camera_off) }

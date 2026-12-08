@@ -25,7 +25,6 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     private val gold = Color.rgb(204, 175, 111)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val powers = listOf(Principle.DEATH, Principle.LIGHT, Principle.DARKNESS, Principle.LIFE)
-    private val powerColors = listOf(Color.WHITE, 0xffffe39b.toInt(), 0xff9a70e4.toInt(), 0xff62cf82.toInt())
     private val labels = listOf("Смерть", "Свет", "Тьма", "Жизнь")
     private val elements = Element.values()
     private val colors = listOf(0xfff4f3ed.toInt(), 0xff4598ed.toInt(),
@@ -40,7 +39,6 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     private var lastMid: PointF? = null
     private var ink: Path? = null
     private var inkColor = gold
-    var progress = 0f
     var resultColor: Int? = null
 
     init {
@@ -203,11 +201,6 @@ class SealHud(context: Context, private val draft: FormulaPreview,
         }
         canvas.restore()
         val r = side * .35f
-        if (draft.active) {
-            paint.color = powerColors[powers.indexOf(draft.principle).coerceAtLeast(0)]
-            paint.strokeWidth = dp(4)
-            canvas.drawArc(cx-r, cy-r, cx+r, cy+r, -90f, 360f * progress, false, paint)
-        }
         resultColor?.let {
             paint.color = it
             paint.strokeWidth = dp(3)

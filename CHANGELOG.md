@@ -1,3 +1,9 @@
+## UI / VFX — REVIEW
+
+- Independent cast ring layer, shield unchanged.
+- Screen-only resource tint component and pure presentation tests; live WP-07 event delivery pending.
+- Artwork import pending processed assets from 09.
+
 ## 0.1.2-review — протокол №001
 
 - Пассивный фон восстанавливается при возврате в игру; минимальное меню и пауза.
