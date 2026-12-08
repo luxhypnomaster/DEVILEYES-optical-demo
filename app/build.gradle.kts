@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -59,7 +61,7 @@ val verifyOriginalGrimoire by tasks.registering {
         requiredGrimoire.forEach { (name, expected) ->
             val file = bookDirectory.file(name).asFile
             check(file.isFile) { "PK-016 missing original: " + name }
-            val actual = java.security.MessageDigest.getInstance("SHA-256")
+            val actual = MessageDigest.getInstance("SHA-256")
                 .digest(file.readBytes()).joinToString("") { "%02x".format(it.toInt() and 255) }
             check(actual == expected) { "PK-016 original SHA-256 mismatch: " + name }
         }
