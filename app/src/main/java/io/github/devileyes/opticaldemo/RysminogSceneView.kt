@@ -8,7 +8,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
+import io.github.devileyes.opticaldemo.game.SceneSnapshot
 import android.util.Log
 import android.view.View
 import java.util.concurrent.Executors
@@ -20,8 +20,7 @@ class RysminogSceneView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val worker = Executors.newSingleThreadExecutor()
     private var frame: Bitmap? = null
-    private var elapsed = 0L
-    private var startedAt = 0L
+    private var desiredKey: String? = null
     private var running = false
     private var disposed = false
     private var generation = 0L
@@ -30,9 +29,8 @@ class RysminogSceneView(context: Context) : View(context) {
     private val tick = object : Runnable {
         override fun run() {
             if (!running || disposed) return
-            val time = elapsed + (SystemClock.uptimeMillis() - startedAt)
-            val key = RysminogTimeline.framePath(time)
-            if (!busy && key != requested) {
+            val key = desiredKey
+            if (!busy && key != null && key != requested) {
                 busy = true
                 requested = key
                 val token = generation
@@ -67,16 +65,25 @@ class RysminogSceneView(context: Context) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
+    fun renderScene(scene: SceneSnapshot) {
+        val key = RysminogTimeline.sceneFrame(scene)
+        if (key == null && desiredKey != null) {
+            generation++
+            requested = null
+            frame = null
+            invalidate()
+        }
+        desiredKey = key
+    }
+
     fun resumePlayback() {
         if (running || disposed) return
         running = true
-        startedAt = SystemClock.uptimeMillis()
         ui.removeCallbacks(tick)
         ui.post(tick)
     }
 
     fun pausePlayback() {
-        if (running) elapsed += SystemClock.uptimeMillis() - startedAt
         running = false
         generation++
         requested = null
@@ -94,8 +101,8 @@ class RysminogSceneView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val image = frame ?: return
-        // Fixed shared 640 x 360 frame scale and pivot (320,225).
-        val scale = min(width / 640f, height / 360f)
+        // Initial virtual scene scale; provisional 45% of the previous full-width rendering.
+        val scale = min(width / 640f, height / 360f) * .45f
         val left = width / 2f - 320f * scale
         val top = height / 2f - 180f * scale
         canvas.drawBitmap(image, null, RectF(left, top, left + 640f * scale, top + 360f * scale), paint)
