@@ -66,7 +66,6 @@ class RysminogSceneView(context: Context) : View(context) {
                             // Quarantine only the failed clip; keep later scene states available.
                             availableClips.remove(RysminogTimeline.clipName(key))
                             requested = null
-                            frame = null
                             renderScene(scene)
                             invalidate()
                         }
@@ -87,13 +86,16 @@ class RysminogSceneView(context: Context) : View(context) {
         val phaseChanged = this.scene.phase != scene.phase
         this.scene = scene
         val key = RysminogTimeline.availableFrame(scene, availableClips)
-        if (desiredKey?.substringBeforeLast('/') != key?.substringBeforeLast('/')) {
+        val transition = RysminogTimeline.transition(desiredKey, key)
+        if (transition != RysminogTimeline.ClipTransition.CONTINUE) {
             generation++
             requested = null
-            frame = null
+            if (transition == RysminogTimeline.ClipTransition.CLEAR) frame = null
+            // During a visible-to-visible transition the old frame is replaced
+            // atomically in the UI callback after the new bitmap is decoded.
         }
         desiredKey = key
-        if (phaseChanged || key == null) invalidate()
+        if (phaseChanged || transition != RysminogTimeline.ClipTransition.CONTINUE) invalidate()
     }
 
     fun resumePlayback() {
@@ -135,8 +137,9 @@ class RysminogSceneView(context: Context) : View(context) {
             ScenePhase.SHIELD_HIT -> if ("10_shield_hit" !in availableClips) "Изменение щита" else null
             ScenePhase.SPAWN -> if ("09_spawn" !in availableClips) "Ресурс появления недоступен" else null
             ScenePhase.CRAWL -> if ("01_crawl" !in availableClips) "Ресурс персонажа недоступен" else null
+            ScenePhase.EXILE_EXIT -> if ("09_spawn" !in availableClips) "Ресурс портала недоступен" else null
             else -> null
-        }
+        } ?: if (image == null && desiredKey != null) "Загрузка изображения" else null
         text?.let {
             captionPaint.textSize = (width * .038f).coerceAtLeast(12f)
             canvas.drawText(it, width / 2f, height * .64f, captionPaint)

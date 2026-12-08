@@ -65,6 +65,9 @@ class SealHud(context: Context, private val draft: FormulaPreview,
                 minHeight = 0
                 setPadding(0, 0, 0, 0)
                 setBackgroundColor(Color.TRANSPARENT)
+                // Accepted events are acknowledged centrally by the game's
+                // standard UI feedback path. No second default button pulse.
+                isHapticFeedbackEnabled = false
                 setTextColor(Color.TRANSPARENT)
                 setShadowLayer(2f, 0f, 1f, Color.BLACK)
                 setOnClickListener {

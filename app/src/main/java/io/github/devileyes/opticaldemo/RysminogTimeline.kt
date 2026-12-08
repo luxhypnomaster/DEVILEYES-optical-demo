@@ -20,6 +20,19 @@ object RysminogTimeline {
     }
     fun clipName(path: String): String = path.substringBeforeLast('/').substringAfterLast('/')
 
+    enum class ClipTransition { CONTINUE, HOLD_PREVIOUS, CLEAR }
+
+    /** Keep the displayed frame until the replacement is decoded. Clear on an
+     * intentional hidden phase or an unavailable destination, never show stale
+     * artwork through a waiting/exiled interval.
+     */
+    fun transition(previous: String?, next: String?): ClipTransition = when {
+        previous == null && next == null -> ClipTransition.CONTINUE
+        next == null -> ClipTransition.CLEAR
+        previous != null && clipName(previous) == clipName(next) -> ClipTransition.CONTINUE
+        else -> ClipTransition.HOLD_PREVIOUS
+    }
+
     /** Missing optional artwork never stops the scene clock. No synthetic replacement images. */
     fun availableFrame(scene: SceneSnapshot, clips: Set<String>): String? {
         val requested = sceneFrame(scene)

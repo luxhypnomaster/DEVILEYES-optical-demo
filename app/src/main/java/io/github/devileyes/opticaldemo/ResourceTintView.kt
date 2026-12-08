@@ -61,6 +61,7 @@ class ResourceTintView(context: Context) : View(context) {
     }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (pausedAt != null) return
         val frame = envelope.sample(SystemClock.elapsedRealtime()) ?: return
         if (width <= 0 || height <= 0) return
         val (cue, alpha) = frame

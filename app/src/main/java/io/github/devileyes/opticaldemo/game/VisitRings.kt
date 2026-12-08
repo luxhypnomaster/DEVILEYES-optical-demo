@@ -6,10 +6,10 @@ object VisitRings {
         val figures = draft.figures
         val accepted = figures.sumOf { figure -> figure.count { it == element } } +
             draft.current.count { it == element }
-        // Third ring is shown only in the unambiguous common-start case of a resolved two-figure puzzle.
-        // Different starts remain supported by the catalog; their third-ring convention awaits review.
+        // MVP section 12.1 / 03: third ring marks the first node of the entire
+        // resolved two-figure puzzle, regardless of the second figure's start.
         val third = figures.size == 2 && draft.complete &&
-            figures.all { it.firstOrNull() == element } && draft.resolve() != null
+            figures.first().firstOrNull() == element && draft.resolve() != null
         return if (third) 3 else accepted.coerceIn(0, 2)
     }
 }

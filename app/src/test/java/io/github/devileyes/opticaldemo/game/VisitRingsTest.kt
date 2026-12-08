@@ -20,7 +20,7 @@ class VisitRingsTest {
         d.clear()
         Element.values().forEach { assertEquals(0, VisitRings.count(d, it)) }
     }
-    @Test fun thirdRingOnlyAfterResolvedCommonStart() {
+    @Test fun thirdRingOnlyAfterResolvedTwoFiguresWithCommonStart() {
         val d = fresh()
         path(0, 1).forEach { assertTrue(d.add(it)) }
         path(0, 2).dropLast(1).forEach { assertTrue(d.add(it)) }
@@ -35,7 +35,9 @@ class VisitRingsTest {
         path(0, 1).forEach { assertTrue(d.add(it)) }
         path(1, 2).forEach { assertTrue(d.add(it)) }
         assertNotNull(d.resolve())
-        Element.values().forEach { assertEquals(2, VisitRings.count(d, it)) }
+        Element.values().forEach {
+            assertEquals(if (it == Element.values()[0]) 3 else 2, VisitRings.count(d, it))
+        }
     }
     @Test fun unresolvedTwoFiguresNeverShowThirdRing() {
         val d = fresh()
@@ -43,5 +45,24 @@ class VisitRingsTest {
         path(0, 1).forEach { assertTrue(d.add(it)) }
         assertNull(d.resolve())
         Element.values().forEach { assertEquals(2, VisitRings.count(d, it)) }
+    }
+
+    @Test fun firstNodeOfWholePuzzleGetsThirdRingForAllValidStartsAndPrinciples() {
+        for (p in Principle.values()) for (start in 0..4) for (other in 0..4)
+            for (step in listOf(1, -1)) for (starStep in listOf(2, -2)) {
+                val d = FormulaPreview().apply { choose(p) }
+                path(start, step).forEach { assertTrue(d.add(it)) }
+                path(other, starStep).dropLast(1).forEach { assertTrue(d.add(it)) }
+                Element.values().forEach { assertEquals(2, VisitRings.count(d, it)) }
+                assertTrue(d.add(Element.values()[other]))
+                assertNotNull(d.resolve())
+                Element.values().forEach {
+                    assertEquals(if (it == Element.values()[start]) 3 else 2, VisitRings.count(d, it))
+                }
+                d.invalidateFormula()
+                Element.values().forEach { assertEquals(2, VisitRings.count(d, it)) }
+                d.clear()
+                Element.values().forEach { assertEquals(0, VisitRings.count(d, it)) }
+            }
     }
 }
