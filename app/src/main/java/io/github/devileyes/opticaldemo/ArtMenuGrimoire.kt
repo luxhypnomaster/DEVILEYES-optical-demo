@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -209,6 +210,11 @@ private class ElementLegend(context: Context) : View(context) {
 class GrimoireView(context: Context, private val returnToMenu: () -> Unit) : FrameLayout(context) {
     private val nav = BookNavigation()
     private val pages = context.menuManifest().getJSONObject("grimoire").getJSONArray("pages")
+    private val originalPages = listOf(
+        "01_art_of_magic.png", "02_light.png", "03_life.png", "04_darkness.png", "05_death.png"
+    )
+    private val allOriginalPagesPresent: Boolean
+        get() = context.assets.list("art09/grimoire/full").orEmpty().toSet().containsAll(originalPages)
     fun open() { nav.open(); renderPage() }
     private fun text(value: String, size: Float, bold: Boolean = false) = TextView(context).apply {
         text = value
@@ -224,8 +230,58 @@ class GrimoireView(context: Context, private val returnToMenu: () -> Unit) : Fra
         isEnabled = enabled
         setOnClickListener { if (isEnabled) action() }
     }
+    private fun renderOriginalPage() {
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xff0d141d.toInt())
+        }
+        val picture = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = false
+            contentDescription = BookContent.titles[nav.page]
+            context.assets.open("art09/grimoire/full/" + originalPages[nav.page]).use {
+                setImageBitmap(requireNotNull(BitmapFactory.decodeStream(it)))
+            }
+            var startX = 0f
+            var startY = 0f
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { startX = event.x; startY = event.y; true }
+                    MotionEvent.ACTION_UP -> {
+                        val dx = event.x - startX
+                        val dy = event.y - startY
+                        val threshold = context.dpArt(48)
+                        view.performClick()
+                        if (kotlin.math.abs(dx) >= threshold && kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+                            if (dx < 0 && nav.next()) renderPage()
+                            else if (dx > 0 && nav.previous()) renderPage()
+                        }
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+        panel.addView(picture, LinearLayout.LayoutParams(-1, 0, 1f))
+        val bar = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        bar.addView(button("‹ Назад", nav.hasPrevious) { if (nav.previous()) renderPage() },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        bar.addView(TextView(context).apply {
+            text = (nav.page + 1).toString() + " / 5"
+            setTextColor(0xffefd39b.toInt())
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+        bar.addView(button("Далее ›", nav.hasNext) { if (nav.next()) renderPage() },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(bar)
+        panel.addView(button("В меню", true, returnToMenu), LinearLayout.LayoutParams(-1, -2))
+        addView(panel, LayoutParams(-1, -1))
+    }
     private fun renderPage() {
         removeAllViews()
+        // Activate full-page presentation only when all five approved source files are installed.
+        // Keep the existing review UI until the binary import is complete.
+        if (allOriginalPagesPresent) { renderOriginalPage(); return }
         val index = nav.page
         val data = pages.getJSONObject(index)
         val size = data.getJSONArray("source_canvas_px")
