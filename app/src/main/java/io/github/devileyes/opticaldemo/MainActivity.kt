@@ -37,8 +37,10 @@ class MainActivity : ComponentActivity() {
     private var sessionStarted = false
     private var permissionAsked = false
     private lateinit var gameLayout: LinearLayout
-    private lateinit var menuLayout: LinearLayout
-    private lateinit var startButton: Button
+    private lateinit var menuLayout: FrameLayout
+    private lateinit var artMenu: ArtMenuView
+    private lateinit var grimoire: GrimoireView
+    private lateinit var infoSection: LinearLayout
     private val tick = object : Runnable {
         override fun run() {
             if (!foreground || !gameVisible || !clock.active) return
@@ -88,7 +90,7 @@ class MainActivity : ComponentActivity() {
         renderDeviceControls()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (gameVisible) showMenu() else finish()
+                if (gameVisible || grimoire.visibility == View.VISIBLE || infoSection.visibility == View.VISIBLE) showMenu() else finish()
             }
         })
     }
@@ -253,7 +255,10 @@ class MainActivity : ComponentActivity() {
         releasePreview()
         gameLayout.visibility = View.GONE
         menuLayout.visibility = View.VISIBLE
-        startButton.setText(if (sessionStarted) R.string.game_resume else R.string.game_start)
+        artMenu.visibility = View.VISIBLE
+        grimoire.visibility = View.GONE
+        infoSection.visibility = View.GONE
+        artMenu.updateSession(sessionStarted)
         renderDeviceControls()
     }
 
@@ -347,6 +352,7 @@ class MainActivity : ComponentActivity() {
         })
         val sealLayers = FrameLayout(this)
         castRing = CastRingView(this)
+        sealLayers.addView(ornamentalHud(this), FrameLayout.LayoutParams(-1, -1))
         sealLayers.addView(seal, FrameLayout.LayoutParams(-1, -1))
         sealLayers.addView(castRing, FrameLayout.LayoutParams(-1, -1))
         layout.addView(sealLayers, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -371,19 +377,72 @@ class MainActivity : ComponentActivity() {
         deviceControls.addView(cameraButton, LinearLayout.LayoutParams(0, -2, 1f))
         deviceControls.addView(lampButton, LinearLayout.LayoutParams(0, -2, 1f))
         layout.addView(deviceControls)
-        menuLayout = LinearLayout(this).apply {
+        menuLayout = FrameLayout(this).apply { setBackgroundColor(Color.rgb(13,20,29)) }
+        ViewCompat.setOnApplyWindowInsetsListener(menuLayout) { view, windowInsets ->
+            val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(insets.left,insets.top,insets.right,insets.bottom)
+            windowInsets
+        }
+        artMenu = ArtMenuView(this) { id ->
+            when(id) {
+                "start_or_resume" -> enterGame()
+                "grimoire" -> {
+                    artMenu.visibility = View.GONE
+                    infoSection.visibility = View.GONE
+                    grimoire.visibility = View.VISIBLE
+                    grimoire.open()
+                }
+                "character", "bestiary", "settings" -> showInfoSection(id)
+                "exit" -> finish()
+            }
+        }
+        grimoire = GrimoireView(this) { showMenu() }.apply { visibility = View.GONE }
+        infoSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-            setBackgroundColor(Color.rgb(13, 20, 29))
+            setPadding(dp(24),dp(24),dp(24),dp(24))
+            visibility = View.GONE
         }
-        menuLayout.addView(label().apply { text = getString(R.string.app_name); textSize = 28f })
-        startButton = control(R.string.game_start) { enterGame() }
-        menuLayout.addView(startButton, LinearLayout.LayoutParams(-1, -2))
-        menuLayout.addView(control(R.string.game_exit) { finish() }, LinearLayout.LayoutParams(-1, -2))
-        root.addView(menuLayout, FrameLayout.LayoutParams(-1, -1))
+        menuLayout.addView(artMenu, FrameLayout.LayoutParams(-1,-1))
+        menuLayout.addView(grimoire, FrameLayout.LayoutParams(-1,-1))
+        menuLayout.addView(infoSection, FrameLayout.LayoutParams(-1,-1))
+        root.addView(menuLayout, FrameLayout.LayoutParams(-1,-1))
         gameLayout.visibility = View.GONE
         setContentView(root)
+    }
+
+    private fun showInfoSection(id: String) {
+        artMenu.visibility = View.GONE
+        grimoire.visibility = View.GONE
+        infoSection.removeAllViews()
+        infoSection.visibility = View.VISIBLE
+        val player = world.player
+        val creature = world.selected?.resources
+        val message = when(id) {
+            "character" -> "Персонаж\n"+getString(R.string.game_resources,player.health.current,
+                player.health.maximum,player.manaHalf.current/2,player.manaHalf.maximum/2,player.shield.current)
+            "bestiary" -> "Бестиарий\nРысьминог — вымышленное игровое существо.\nHP: "+(creature?.health?.current ?: 20)+
+                " · Щит: "+(creature?.shield?.current ?: 10)+" · Мана: "+((creature?.manaHalf?.current ?: 200)/2)
+            else -> "Настройки MVP-01"
+        }
+        infoSection.addView(TextView(this).apply {
+            text = message
+            textSize = 18f
+            setTextColor(0xffefd39b.toInt())
+            gravity = android.view.Gravity.CENTER
+        }, LinearLayout.LayoutParams(-1,-2))
+        if (id == "settings") infoSection.addView(android.widget.Switch(this).apply {
+            text = "Распознавание жестов (недоступно)"
+            isEnabled = false
+            isChecked = false
+            setTextColor(0xffefd39b.toInt())
+        }, LinearLayout.LayoutParams(-1,-2))
+        infoSection.addView(Button(this).apply {
+            text = "В меню"
+            isAllCaps = false
+            setOnClickListener { showMenu() }
+        }, LinearLayout.LayoutParams(-1,-2))
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + .5f).toInt()

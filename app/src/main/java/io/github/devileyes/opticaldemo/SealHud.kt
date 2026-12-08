@@ -52,6 +52,9 @@ class SealHud(context: Context, private val draft: FormulaPreview,
                 minWidth = 0
                 minHeight = 0
                 setPadding(0, 0, 0, 0)
+                setBackgroundColor(Color.TRANSPARENT)
+                setTextColor(0xfff4dfae.toInt())
+                setShadowLayer(2f, 0f, 1f, Color.BLACK)
                 setOnClickListener { onPrinciple(power) }
             })
         }

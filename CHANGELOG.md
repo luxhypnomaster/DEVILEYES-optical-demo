@@ -1,3 +1,9 @@
+## Art09 UI integration — REVIEW
+
+- Imported 32 verified Android PNG candidates and 2 manifests.
+- Functional seven-item menu, read-only five-page grimoire, bounded navigation, decorative HUD frame. Timer and shield unchanged.
+- Text and touch targets programmatic. Final visual/content and device QC pending.
+
 ## UI / VFX — REVIEW
 
 - Independent cast ring layer, shield unchanged.
