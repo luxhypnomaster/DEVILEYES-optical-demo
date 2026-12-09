@@ -77,6 +77,11 @@ class MainActivity : ComponentActivity() {
     private fun acknowledge(event: InterfaceEvent) {
         InterfaceFeedback.emit(seal, event, hapticsEnabled, gameVisible && foreground)
     }
+    private fun renderSceneArtwork() {
+        val snapshot = session.scene
+        val portrait = plasmaPortrait.renderScene(snapshot, rysminogScene, foreground && gameVisible)
+        rysminogScene.renderScene(snapshot, portrait)
+    }
     private fun advanceSession(now: Long) {
         val anchor = sessionAnchorMs ?: return
         val before = world
@@ -85,7 +90,7 @@ class MainActivity : ComponentActivity() {
         }
         session.advance((now - anchor).coerceAtLeast(0L), clock.active)
         sessionAnchorMs = now
-        rysminogScene.renderScene(session.scene)
+        renderSceneArtwork()
         val effects = world.selected?.activeEffects.orEmpty().map {
             it.spellId to ((it.remainingMillis + 999L) / 1000L)
         }
@@ -107,7 +112,7 @@ class MainActivity : ComponentActivity() {
         sessionAnchorMs = now
         resourceTint.resumeEffects(now)
         centralVfx.resumePlayback(now)
-        rysminogScene.renderScene(session.scene)
+        renderSceneArtwork()
         handler.post(regenTick)
     }
     private val tick = object : Runnable {
@@ -128,7 +133,7 @@ class MainActivity : ComponentActivity() {
                             spell.id == SpellId.FLOW || spell.id == SpellId.LEECH) ?: ResourceCue.PUZZLE_SUCCESS
                         resourceTint.showCue(cue)
                     }
-                    rysminogScene.renderScene(session.scene)
+                    renderSceneArtwork()
                 }
                 centralVfx.finishAttempt(spell != null, now)
                 draft.clear()
@@ -149,6 +154,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var castRing: CastRingView
     private lateinit var resourceTint: ResourceTintView
     private lateinit var centralVfx: CentralVfxView
+    private lateinit var plasmaPortrait: PlasmaPortraitView
     private lateinit var formula: TextView
     private lateinit var cameraStatus: TextView
     private lateinit var cameraButton: Button
@@ -210,6 +216,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (::grimoire.isInitialized) grimoire.dispose()
         rysminogScene.dispose()
+        plasmaPortrait.dispose()
         super.onDestroy()
     }
 
@@ -350,6 +357,7 @@ class MainActivity : ComponentActivity() {
         seal.endStroke()
         resourceTint.pauseEffects(now)
         centralVfx.pausePlayback(now)
+        renderSceneArtwork()
         updateCastRing()
     }
 
@@ -430,6 +438,9 @@ class MainActivity : ComponentActivity() {
         root.addView(previewView, FrameLayout.LayoutParams(-1, -1))
         resourceTint = ResourceTintView(this)
         root.addView(resourceTint, FrameLayout.LayoutParams(-1, -1))
+        // Independent, full viewport, presentation-only layer below the existing HUD.
+        plasmaPortrait = PlasmaPortraitView(this)
+        root.addView(plasmaPortrait, FrameLayout.LayoutParams(-1, -1))
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         gameLayout = layout
         root.addView(layout, FrameLayout.LayoutParams(-1, -1))
@@ -516,7 +527,7 @@ class MainActivity : ComponentActivity() {
             val absorbed = session.tryAbsorb()
             if (absorbed) {
                 acknowledge(InterfaceEvent.COLLECTION)
-                rysminogScene.renderScene(session.scene)
+                renderSceneArtwork()
                 renderHud()
             }
             absorbed

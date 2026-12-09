@@ -23,6 +23,7 @@ class RysminogSceneView(context: Context) : View(context) {
     private var frame: Bitmap? = null
     private var desiredKey: String? = null
     private var scene = SceneSnapshot(ScenePhase.WAITING, 0L)
+    private var portraitFinal = false
     private val clipCounts = mapOf("01_crawl" to 30, "09_spawn" to 30, "03_hit" to 30,
         "10_shield_hit" to 30, "11_shield_break" to 30, "04_dematerialization" to 30, "05_essence_transition" to 30,
         "06_essence_idle" to 58, "07_essence_absorption" to 30)
@@ -66,7 +67,7 @@ class RysminogSceneView(context: Context) : View(context) {
                             // Quarantine only the failed clip; keep later scene states available.
                             availableClips.remove(RysminogTimeline.clipName(key))
                             requested = null
-                            renderScene(scene)
+                            renderScene(scene, portraitFinal)
                             invalidate()
                         }
                     }
@@ -82,10 +83,12 @@ class RysminogSceneView(context: Context) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    fun renderScene(scene: SceneSnapshot) {
-        val phaseChanged = this.scene.phase != scene.phase
+    fun renderScene(scene: SceneSnapshot, portraitFinal: Boolean = false) {
+        val phaseChanged = this.scene.phase != scene.phase || this.portraitFinal != portraitFinal
         this.scene = scene
-        val key = RysminogTimeline.availableFrame(scene, availableClips)
+        this.portraitFinal = portraitFinal
+        val key = if (portraitFinal && scene.phase == ScenePhase.ESSENCE_ABSORPTION) null
+            else RysminogTimeline.availableFrame(scene, availableClips)
         val transition = RysminogTimeline.transition(desiredKey, key)
         if (transition != RysminogTimeline.ClipTransition.CONTINUE) {
             generation++
