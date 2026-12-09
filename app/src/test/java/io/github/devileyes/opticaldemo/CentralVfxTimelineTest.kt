@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CentralVfxTimelineTest {
+    private fun started() = CentralVfxTimeline().apply {
+        beginAttempt()
+        finishAttempt(true, 0L)
+    }
+
     @Test fun noPlaybackBeforeSuccessfulResultOrAfterFailure() {
         val vfx = CentralVfxTimeline()
         assertTrue(vfx.sample(0).isEmpty())
@@ -15,86 +20,77 @@ class CentralVfxTimelineTest {
         assertTrue(vfx.sample(5500).isEmpty())
     }
 
-    @Test fun finiteArtworkSequenceAndNoLoop() {
-        val vfx = CentralVfxTimeline()
-        vfx.beginAttempt()
-        vfx.finishAttempt(true, 5000)
-        val expected = listOf(
-            180L to CentralVfxTimeline.Art.CORE,
-            480L to CentralVfxTimeline.Art.MEDIUM,
-            850L to CentralVfxTimeline.Art.SPHERE,
-            1320L to CentralVfxTimeline.Art.MEDIUM,
-            1510L to CentralVfxTimeline.Art.CORE,
-            1600L to CentralVfxTimeline.Art.POINT,
-            1900L to CentralVfxTimeline.Art.BLOOM,
-            2200L to CentralVfxTimeline.Art.RINGS_B,
-            2500L to CentralVfxTimeline.Art.RINGS_A,
-            2750L to CentralVfxTimeline.Art.FADE_RINGS
-        )
-        expected.forEach { (elapsed, art) ->
-            assertEquals(art, vfx.sample(5000 + elapsed).maxByOrNull { it.alpha }?.art)
+    @Test fun allCoreFramesKeepExactBoundariesAndFixedSize() {
+        val vfx = started()
+        assertEquals(1292L, CentralVfxTimeline.coreStart(31))
+        assertEquals(1917L, CentralVfxTimeline.coreStart(46))
+        assertEquals(2792L, CentralVfxTimeline.coreStart(67))
+        for (i in 0 until 67) {
+            val start = CentralVfxTimeline.coreStart(i)
+            val end = CentralVfxTimeline.coreStart(i + 1)
+            assertTrue(end - start in 41L..42L)
+            for (time in start until end) {
+                val layer = vfx.sample(time).single()
+                assertEquals(CentralVfxTimeline.coreKey(i), layer.key)
+                assertEquals(1f, layer.scale, 0f)
+            }
         }
-        assertFalse(vfx.sample(7999).isEmpty())
+    }
+
+    @Test fun finalOrderAndEndAreExact() {
+        val vfx = started()
+        val phases = listOf(2792L to 32, 2912L to 42, 3072L to 30, 3292L to 19)
+        for ((start,id) in phases) {
+            val transition = vfx.sample(start)
+            assertEquals(CentralVfxTimeline.finalKey(id), transition.last().key)
+            assertEquals(0f, transition.last().alpha, 0f)
+            assertEquals(CentralVfxTimeline.finalKey(id), vfx.sample(start + 70L).single().key)
+        }
+        assertEquals(CentralVfxTimeline.coreKey(66), vfx.sample(2792).first().key)
+        assertEquals(1f, vfx.sample(3592).single().alpha, 0f)
+        assertTrue(vfx.sample(3791).single().alpha < .01f)
+        assertTrue(vfx.sample(3792).isEmpty())
         assertTrue(vfx.sample(8000).isEmpty())
-        assertTrue(vfx.sample(9000).isEmpty())
     }
 
     @Test fun pauseHidesAndResumePreservesElapsedTime() {
-        val vfx = CentralVfxTimeline()
-        vfx.beginAttempt()
-        vfx.finishAttempt(true, 5000)
-        val before = vfx.sample(5480)
-        vfx.pause(5480)
+        val vfx = started()
+        val before = vfx.sample(1917)
+        vfx.pause(1917)
         assertTrue(vfx.sample(10000).isEmpty())
         vfx.resume(10000)
         assertEquals(before, vfx.sample(10000))
-        assertTrue(vfx.sample(12520).isEmpty())
+        assertTrue(vfx.sample(11875).isEmpty())
     }
 
     @Test fun newAttemptAndFailureClearPreviousVisual() {
-        val vfx = CentralVfxTimeline()
+        val vfx = started()
+        assertFalse(vfx.sample(300).isEmpty())
         vfx.beginAttempt()
-        vfx.finishAttempt(true, 5000)
-        assertFalse(vfx.sample(5300).isEmpty())
-        vfx.beginAttempt()
-        assertTrue(vfx.sample(5300).isEmpty())
-        vfx.finishAttempt(false, 10300)
-        assertTrue(vfx.sample(10400).isEmpty())
+        assertTrue(vfx.sample(300).isEmpty())
+        vfx.finishAttempt(false, 5300)
+        assertTrue(vfx.sample(5400).isEmpty())
         vfx.beginAttempt()
         vfx.finishAttempt(true, 15300)
         assertFalse(vfx.sample(15400).isEmpty())
     }
 
     @Test fun duplicateResultDoesNotRestartVisual() {
-        val vfx = CentralVfxTimeline()
-        vfx.beginAttempt()
-        vfx.finishAttempt(true, 5000)
-        val before = vfx.sample(5850)
-        vfx.finishAttempt(true, 5850)
-        assertEquals(before, vfx.sample(5850))
-        assertTrue(vfx.sample(8000).isEmpty())
+        val vfx = started()
+        val before = vfx.sample(850)
+        vfx.finishAttempt(true, 850)
+        assertEquals(before, vfx.sample(850))
+        assertTrue(vfx.sample(3792).isEmpty())
     }
 
-    @Test fun wideFinalIsFiniteAndClearsOnNewAttempt() {
-        val vfx = CentralVfxTimeline()
-        vfx.beginAttempt()
-        vfx.finishAttempt(true, 0)
-        val broad = vfx.sample(2500).single { it.alpha > 0f }
-        assertEquals(CentralVfxTimeline.Art.RINGS_A, broad.art)
-        assertTrue(broad.scale > 1f)
-        assertTrue(vfx.sample(2999).maxOf { it.alpha } < .01f)
-        vfx.beginAttempt()
-        assertTrue(vfx.sample(3000).isEmpty())
-    }
-
-    @Test fun allInterpolatedLayersHaveValidBounds() {
-        val vfx = CentralVfxTimeline()
-        vfx.beginAttempt()
-        vfx.finishAttempt(true, 0)
-        for (now in 0L until CentralVfxTimeline.DURATION_MS) {
-            val layers = vfx.sample(now)
+    @Test fun boundsAndAlphaEnvelopeDoNotDoubleThePreparedOpacity() {
+        val vfx = started()
+        for (time in 0L until CentralVfxTimeline.DURATION_MS) {
+            val layers = vfx.sample(time)
             assertTrue(layers.size in 1..2)
             assertTrue(layers.all { it.scale in 0f..CentralVfxTimeline.MAX_SCALE && it.alpha in 0f..1f })
+            assertTrue(layers.sumOf { it.alpha.toDouble() } <= 1.000001)
+            if (time >= 2862L) assertTrue(layers.none { it.key.startsWith("core_clip/") })
         }
     }
 }

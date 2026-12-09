@@ -1,33 +1,44 @@
 package io.github.devileyes.opticaldemo
 
-/** Presentation-only, finite sequence of original isolated static artwork.
- * No game rules, device controls, scene analysis or result application.
- * Timing is a REVIEW montage independent of the existing five-second input clock.
- */
+import java.util.Locale
+
+/** Finite, screen-only artwork. No game rules, device controls or external inputs. */
 class CentralVfxTimeline {
-    enum class Art { CORE, MEDIUM, SPHERE, POINT, BLOOM, RINGS_B, RINGS_A, FADE_RINGS }
-    data class Layer(val art: Art, val scale: Float, val alpha: Float)
-    private data class Key(val ms: Long, val layer: Layer)
+    data class Layer(val key: String, val scale: Float, val alpha: Float)
+    private data class Phase(val start: Long, val end: Long, val id: Int, val scale: Float)
     companion object {
-        const val DURATION_MS = 3000L
+        const val CORE_MS = 2792L
+        const val DURATION_MS = 3792L
         const val MAX_SCALE = 1.50f
-        private val keys = listOf(
-            Key(0L, Layer(Art.CORE, .65f, 0f)),
-            Key(180L, Layer(Art.CORE, 1f, 1f)),
-            Key(480L, Layer(Art.MEDIUM, 1f, 1f)),
-            Key(850L, Layer(Art.SPHERE, 1f, 1f)),
-            Key(1030L, Layer(Art.SPHERE, .95f, 1f)),
-            Key(1320L, Layer(Art.MEDIUM, .8f, 1f)),
-            Key(1510L, Layer(Art.CORE, .5f, 1f)),
-            Key(1600L, Layer(Art.POINT, .36f, .9f)),
-            // The broad final is a single smooth decorative dissolve.
-            // REVIEW timing, not a change to the input clock.
-            Key(1900L, Layer(Art.BLOOM, 1.15f, .72f)),
-            Key(2200L, Layer(Art.RINGS_B, 1.27f, .72f)),
-            Key(2500L, Layer(Art.RINGS_A, 1.42f, .66f)),
-            Key(2750L, Layer(Art.FADE_RINGS, MAX_SCALE, .48f)),
-            Key(DURATION_MS, Layer(Art.FADE_RINGS, MAX_SCALE, 0f))
+        const val CORE_COUNT = 67
+        const val DEFAULT_OPACITY = 50
+        const val PART_COUNT = 9
+        private const val CROSSFADE_MS = 70L
+        private val finalPhases = listOf(
+            Phase(2792L, 2912L, 32, 1.15f),
+            Phase(2912L, 3072L, 42, 1.27f),
+            Phase(3072L, 3292L, 30, 1.42f),
+            Phase(3292L, 3592L, 19, MAX_SCALE)
         )
+        fun coreKey(index: Int): String {
+            require(index in 0 until CORE_COUNT)
+            return "core_clip/" + String.format(Locale.ROOT, "%03d.png", index)
+        }
+        fun finalKey(id: Int): String = "final_vfx/vfx_ref_" + id + ".png"
+        val expectedKeys: Set<String> = (0 until CORE_COUNT).map(::coreKey).toSet() +
+            finalPhases.map { finalKey(it.id) }
+        fun partPath(opacity: Int, index: Int): String {
+            require(opacity == 50 || opacity == 30)
+            require(index in 0 until PART_COUNT)
+            return "pk034/variant_" + opacity + "/part" +
+                String.format(Locale.ROOT, "%02d.bin", index)
+        }
+        // Exact rounded frame boundaries from the 24 fps source manifest.
+        fun coreStart(index: Int): Long {
+            require(index in 0..CORE_COUNT)
+            return (1000L * index + 12L) / 24L
+        }
+        private fun smooth(t: Float): Float = t * t * (3f - 2f * t)
     }
 
     private var resultHandled = true
@@ -40,7 +51,7 @@ class CentralVfxTimeline {
         resultHandled = false
     }
 
-    /** Called once from the already-existing result event, never from drawing. */
+    /** Called once from the existing result event; never applies game effects. */
     fun finishAttempt(success: Boolean, now: Long) {
         if (resultHandled) return
         resultHandled = true
@@ -75,19 +86,26 @@ class CentralVfxTimeline {
             clearPlayback()
             return emptyList()
         }
-        val index = keys.indexOfFirst { it.ms > elapsed }.coerceAtLeast(1)
-        val a = keys[index - 1]
-        val b = keys[index]
-        val t = (elapsed - a.ms).toFloat() / (b.ms - a.ms)
-        val f = t * t * (3f - 2f * t)
-        if (a.layer.art == b.layer.art) {
-            return listOf(Layer(a.layer.art,
-                a.layer.scale + (b.layer.scale - a.layer.scale) * f,
-                a.layer.alpha + (b.layer.alpha - a.layer.alpha) * f))
+        if (elapsed < CORE_MS) {
+            val index = (0 until CORE_COUNT).last { coreStart(it) <= elapsed }
+            // One fixed diameter for the entire authored clip: no per-frame bbox scaling.
+            val fade = smooth((elapsed / 100f).coerceIn(0f, 1f))
+            return listOf(Layer(coreKey(index), 1f, fade))
         }
-        return listOf(
-            a.layer.copy(alpha = a.layer.alpha * (1f - f)),
-            b.layer.copy(alpha = b.layer.alpha * f)
-        )
+        val index = finalPhases.indexOfFirst { elapsed in it.start until it.end }
+        if (index < 0) {
+            val last = finalPhases.last()
+            val fade = 1f - smooth(((elapsed - last.end) / 200f).coerceIn(0f, 1f))
+            return listOf(Layer(finalKey(last.id), last.scale, fade))
+        }
+        val phase = finalPhases[index]
+        val current = Layer(finalKey(phase.id), phase.scale, 1f)
+        val t = ((elapsed - phase.start).toFloat() / CROSSFADE_MS).coerceIn(0f, 1f)
+        if (t >= 1f) return listOf(current)
+        val previous = if (index == 0) Layer(coreKey(CORE_COUNT - 1), 1f, 1f)
+            else finalPhases[index - 1].let { Layer(finalKey(it.id), it.scale, 1f) }
+        val f = smooth(t)
+        // The last core frame only dissolves; it never grows or restarts.
+        return listOf(previous.copy(alpha = 1f - f), current.copy(alpha = f))
     }
 }
