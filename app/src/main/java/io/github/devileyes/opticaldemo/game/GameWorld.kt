@@ -6,6 +6,18 @@ data class Pool(val current: Int, val maximum: Int) {
     fun withCurrent(value: Int): Pool = copy(current = value.coerceIn(0, maximum))
 }
 data class Resources(val health: Pool, val manaHalf: Pool, val shield: Pool)
+
+/** Fixed baseline of the fictional MVP-01 creature, never its mutable pools. */
+object RysminogBase {
+    const val HEALTH = 20
+    const val MANA_HALF = 200
+    const val SHIELD = 10
+    // Store the independent plasma volume in quarters to avoid rounding.
+    // 100% mana + 50% health + 25% shield.
+    const val PLASMA_VOLUME_QUARTER = 2 * MANA_HALF + 2 * HEALTH + SHIELD
+    fun fullResources() = Resources(Pool(HEALTH, HEALTH),
+        Pool(MANA_HALF, MANA_HALF), Pool(SHIELD, SHIELD))
+}
 /** Read-only snapshot for an existing virtual spell effect; no activation or expiry logic. */
 data class ActiveEffectStatus(val spellId: SpellId, val remainingMillis: Long) {
     init { require(remainingMillis >= 0L) }
@@ -25,7 +37,7 @@ data class GameWorld(
     val selected: Creature? get() = selectedId?.let(creatures::get)
     fun spawn(id: String): GameWorld {
         require(id !in creatures)
-        val creature = Creature(id, Resources(Pool(20, 20), Pool(200, 200), Pool(10, 10)))
+        val creature = Creature(id, RysminogBase.fullResources())
         return copy(creatures = creatures + (id to creature), selectedId = selectedId ?: id)
     }
     fun select(id: String): GameWorld {

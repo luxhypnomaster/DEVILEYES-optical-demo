@@ -24,6 +24,11 @@ class VirtualSession {
     private var absorbedAt: Long? = null
     private var visualEvent: Pair<ScenePhase, Long>? = null
 
+    /** Volume is independent of the current pools and the unclarified absorption award. */
+    val plasmaVolumeQuarter: Int?
+        get() = if (defeatedAt != null && world.selected != null)
+            RysminogBase.PLASMA_VOLUME_QUARTER else null
+
     fun pause() { paused = true }
     fun resume() { paused = false }
 
@@ -31,6 +36,7 @@ class VirtualSession {
     fun tryAbsorb(): Boolean {
         if (paused || scene.phase != ScenePhase.ESSENCE_IDLE) return false
         val mana = world.player.manaHalf
+        // Preserve the existing review award until 01GI resolves how volume maps to mana.
         setPlayerMana(mana.withCurrent(mana.current + 10))
         absorbedAt = activeMs
         return true
@@ -103,9 +109,11 @@ class VirtualSession {
                 dt = minOf(dt, it)
             }
             require(dt > 0L)
-            val leech = current?.resources?.health?.current != 0 && has(current?.activeEffects.orEmpty(), SpellId.LEECH)
+            val leech = current != null && current.resources.health.current > 0 &&
+                has(current.activeEffects, SpellId.LEECH)
+            // Rates are half-units per second. K-001 §5: +1 mana/s to the player.
             val playerRate = (if (casting) 0 else 2) +
-                (if (has(playerEffects, SpellId.FLOW)) 2 else 0) + (if (leech) 1 else 0)
+                (if (has(playerEffects, SpellId.FLOW)) 2 else 0) + (if (leech) 2 else 0)
             playerCredit += playerRate * dt
             val playerMana = world.player.manaHalf
             val pGain = (playerCredit / 1000L).coerceAtMost(playerMana.maximum.toLong()).toInt()
@@ -115,12 +123,20 @@ class VirtualSession {
             playerEffects = decay(playerEffects, dt)
             if (current != null) {
                 val resources = current.resources
-                val rate = if (exileAt != null || resources.health.current == 0) 0 else if (leech) 1 else 2
+                // K-001 §5: subtract 2 mana/s from the existing +1 mana/s
+                // base rate. Preserve the existing inactive/exiled pool rule;
+                // effect timers still run during exile as before.
+                val rate = if (exileAt != null || resources.health.current == 0) 0
+                    else 2 - (if (leech) 4 else 0)
                 creatureCredit += rate * dt
-                val gain = (creatureCredit / 1000L).coerceAtMost(resources.manaHalf.maximum.toLong()).toInt()
+                val change = (creatureCredit / 1000L)
+                    .coerceIn(-resources.manaHalf.maximum.toLong(), resources.manaHalf.maximum.toLong()).toInt()
                 creatureCredit %= 1000L
-                val mana = resources.manaHalf.withCurrent(resources.manaHalf.current + gain)
-                if (mana.current == mana.maximum) creatureCredit = 0L
+                val mana = resources.manaHalf.withCurrent(resources.manaHalf.current + change)
+                // Do not discard a negative fraction at full mana (or a positive fraction at zero).
+                // Out-of-range fractional credits cannot accumulate beyond the existing pool bounds.
+                if ((mana.current == mana.maximum && creatureCredit > 0L) ||
+                    (mana.current == 0 && creatureCredit < 0L)) creatureCredit = 0L
                 world = world.replace(current.copy(resources = resources.copy(manaHalf = mana),
                     activeEffects = decay(current.activeEffects, dt)))
             }
