@@ -53,7 +53,15 @@ class VisitRingsTest {
                 val d = FormulaPreview().apply { choose(p) }
                 path(start, step).forEach { assertTrue(d.add(it)) }
                 path(other, starStep).dropLast(1).forEach { assertTrue(d.add(it)) }
-                Element.values().forEach { assertEquals(2, VisitRings.count(d, it)) }
+                // The fifth distinct visit may already close a valid
+                // common-start outline when the rotated path ends there.
+                val sharedAlreadyClosed = other != start &&
+                    path(other, starStep).dropLast(1).last() == Element.values()[start]
+                assertEquals(sharedAlreadyClosed, d.figures.size == 2)
+                Element.values().forEach {
+                    assertEquals(if (sharedAlreadyClosed && it == Element.values()[start]) 3 else 2,
+                        VisitRings.count(d, it))
+                }
                 assertTrue(d.add(Element.values()[other]))
                 assertNotNull(d.resolve())
                 Element.values().forEach {

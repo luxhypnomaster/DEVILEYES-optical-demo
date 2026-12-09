@@ -34,12 +34,12 @@ class ScreenVisitGateTest {
                 if (separate) gate.endStroke()
             }
         }
-        fun assertDouble() {
+        fun assertDouble(expectedAcknowledgements: Int = 12) {
             assertEquals(2, draft.figures.size)
             assertEquals(12, draft.resolve()?.manaCost)
             assertEquals(24, ledger.spentHalf)
             assertEquals(32, pool.current)
-            assertEquals(12, acknowledgements) // ten paid vertices, two free closures
+            assertEquals(expectedAcknowledgements, acknowledgements)
         }
     }
 
@@ -142,7 +142,7 @@ class ScreenVisitGateTest {
         }
     }
 
-    @Test fun separateSharedStartRequiresDeliberateReentryNotRetouch() {
+    @Test fun separateSharedStartAllowsOptionalRetouchWithoutReentry() {
         for (p in Principle.values()) {
             val input = Input(p)
             input.path(path(0, 1))
@@ -155,10 +155,53 @@ class ScreenVisitGateTest {
             assertEquals(before, input.pool)
             assertEquals(rings, VisitRings.count(input.draft, a))
             assertEquals(acks, input.acknowledgements)
-            assertFalse(input.sample(null))
-            assertTrue(input.sample(a))
             input.path(path(0, 2).drop(1), separate = true)
-            input.assertDouble()
+            input.assertDouble(11)
         }
     }
+    @Test fun sharedStartWithoutSecondTapAllPrinciplesStartsDirectionsAndStrokeModes() {
+        for (p in Principle.values()) for (start in 0..4)
+            for (firstStep in listOf(1, -1)) for (secondStep in listOf(2, -2))
+                for (separate in listOf(false, true)) {
+                    val input = Input(p)
+                    input.path(path(start, firstStep), separate)
+                    input.path(path(start, secondStep).drop(1), separate)
+                    input.assertDouble(11)
+                    assertEquals(3, VisitRings.count(input.draft, Element.values()[start]))
+                    val clock = PuzzleClock()
+                    clock.start(100)
+                    assertFalse(clock.finishIfDue(5099))
+                    assertTrue(clock.finishIfDue(5100))
+                    assertNotNull(input.draft.resolve())
+                    assertEquals(32, input.ledger.settle(input.pool, true).current)
+                }
+    }
+
+    @Test fun distinctStartsRemainValidIncludingAmbiguousRotatedClosure() {
+        for (p in Principle.values()) for (start in 0..4)
+            for (other in (0..4).filter { it != start })
+                for (firstStep in listOf(1, -1)) for (secondStep in listOf(2, -2)) {
+                    val input = Input(p)
+                    input.path(path(start, firstStep))
+                    input.path(path(other, secondStep))
+                    input.assertDouble()
+                }
+    }
+
+    @Test fun sharedStartOpenOrWrongOrderIsNotACompleteDouble() {
+        for (p in Principle.values()) {
+            val input = Input(p)
+            input.path(path(0, 1))
+            input.path(path(0, 2).drop(1).dropLast(1))
+            assertNull(input.draft.resolve())
+            assertEquals(22, input.ledger.spentHalf)
+            assertFalse(VisitRings.count(input.draft, Element.values()[0]) == 3)
+            val bad = Input(p)
+            bad.path(path(0, 1))
+            bad.path(path(0, 1).drop(1))
+            assertNull(bad.draft.resolve())
+            assertFalse(VisitRings.count(bad.draft, Element.values()[0]) == 3)
+        }
+    }
+
 }

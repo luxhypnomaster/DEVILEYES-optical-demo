@@ -23,10 +23,10 @@ class ScreenVisitGate {
     }
 
     /**
-     * A same-node start of contour two needs a deliberate leave/re-enter within
-     * a stroke. Merely lifting and touching the closure node cannot start it.
-     * A distinct node can start contour two without lifting.
-     * Shared-vertex carry-over without re-entry is pending concept review.
+     * The formula model can reuse the previous closure as the geometric start
+     * of the next contour without a second touch. A retouch after a lift is
+     * harmless and ignored; deliberate leave/re-entry remains an explicit
+     * paid visit if accepted by the model.
      */
     fun sample(hit: Element?, mayStartSecond: Boolean, accept: (Element) -> Boolean): Boolean {
         if (hit == inside) return false

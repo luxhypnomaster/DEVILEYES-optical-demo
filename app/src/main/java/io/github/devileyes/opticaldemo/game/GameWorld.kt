@@ -45,13 +45,17 @@ class FormulaPreview {
     private val finished = mutableListOf<List<Element>>()
     private val pending = mutableListOf<Element>()
     private var invalid = false
+    // A geometrically complete shared-start second contour can also be
+    // followed by the free closing visit of its rotated representation.
+    private var optionalRotatedClosure: Element? = null
     val current: List<Element> get() = pending.toList()
     val figures: List<List<Element>> get() = finished.map { it.toList() }
     val complete: Boolean get() = !invalid && pending.isEmpty() && finished.isNotEmpty()
     val active: Boolean get() = principle != null
     val hasActivatedElement: Boolean get() = pending.isNotEmpty() || finished.isNotEmpty()
     fun invalidateFormula() { if (active) invalid = true }
-    fun isClosure(value: Element): Boolean = pending.size == 5 && value == pending.first()
+    fun isClosure(value: Element): Boolean =
+        (pending.size == 5 && value == pending.first()) || value == optionalRotatedClosure
     fun canAddPaidElement(value: Element): Boolean = active && finished.size < 2 &&
         pending.size < 5 && value !in pending
     fun choose(value: Principle) {
@@ -63,10 +67,18 @@ class FormulaPreview {
         finished.clear()
         pending.clear()
         invalid = false
+        optionalRotatedClosure = null
     }
     fun add(value: Element): Boolean {
         if (!active) return false
-        if (finished.size >= 2) { invalid = true; return false }
+        if (finished.size >= 2) {
+            if (value == optionalRotatedClosure) {
+                optionalRotatedClosure = null
+                return true
+            }
+            invalid = true
+            return false
+        }
         if (pending.size == 5 && value == pending.first()) {
             finished.add(pending.toList() + value)
             pending.clear()
@@ -76,6 +88,22 @@ class FormulaPreview {
         if (pending.size >= 5 || value in pending) {
             invalid = true
             return false
+        }
+        // The end of the first contour is already the geometric beginning
+        // of a possible second contour. Do not synthesize a paid visit there.
+        // On the fifth distinct actual visit, validate the entire shared-start
+        // outline. This visit is paid once, exactly like any other fifth
+        // distinct vertex; the geometric closure itself adds no charge.
+        val shared = finished.singleOrNull()?.firstOrNull()
+        if (shared != null && pending.size == 4 && value == shared &&
+            FigureRecognizer.recognize(finished.single()) == Figure.PENTAGON) {
+            val closed = listOf(shared) + pending + shared
+            if (FigureRecognizer.recognize(closed) == Figure.PENTAGRAM) {
+                optionalRotatedClosure = pending.first()
+                finished.add(closed)
+                pending.clear()
+                return true
+            }
         }
         pending.add(value)
         return true
