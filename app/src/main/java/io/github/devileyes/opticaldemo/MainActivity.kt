@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
         draft.clear()
         seal.clearTrace()
         seal.refresh()
-        centralVfx.beginAttempt()
+        centralVfx.resetSession()
         resourceTint.stopEffects()
         updateCastRing()
         if (gameVisible) showMenu()
@@ -425,7 +425,7 @@ class MainActivity : ComponentActivity() {
             castMana.settle(world.player.manaHalf, true)
             draft.clear()
             seal.clearTrace()
-            centralVfx.beginAttempt()
+            centralVfx.resetSession()
             resourceTint.stopEffects()
             renderGame()
         }

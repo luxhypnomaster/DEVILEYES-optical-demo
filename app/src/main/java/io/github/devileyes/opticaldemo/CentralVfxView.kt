@@ -77,6 +77,11 @@ class CentralVfxView(context: Context) : View(context) {
         invalidate()
     }
 
+    fun resetSession() {
+        timeline.resetSession()
+        invalidate()
+    }
+
     fun finishAttempt(success: Boolean, now: Long) {
         // Do not introduce the visual halfway through an episode if loading is late.
         timeline.finishAttempt(success && bitmaps.keys == CentralVfxTimeline.expectedKeys, now)

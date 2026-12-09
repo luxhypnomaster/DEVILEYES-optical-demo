@@ -8,7 +8,9 @@ class CentralVfxTimeline {
     private data class Phase(val start: Long, val end: Long, val id: Int, val scale: Float)
     companion object {
         const val CORE_MS = 2792L
-        const val DURATION_MS = 3792L
+        const val AUTHORED_DURATION_MS = 3792L
+        const val PLAYBACK_SPEED = 3L
+        const val DURATION_MS = AUTHORED_DURATION_MS / PLAYBACK_SPEED
         const val MAX_SCALE = 1.50f
         const val CORE_COUNT = 67
         const val DEFAULT_OPACITY = 50
@@ -45,9 +47,8 @@ class CentralVfxTimeline {
     private var startedAt: Long? = null
     private var pausedElapsed: Long? = null
 
-    /** New input supersedes any previous purely decorative playback. */
+    /** Input opens a new result gate but never interrupts decorative playback. */
     fun beginAttempt() {
-        clearPlayback()
         resultHandled = false
     }
 
@@ -55,8 +56,19 @@ class CentralVfxTimeline {
     fun finishAttempt(success: Boolean, now: Long) {
         if (resultHandled) return
         resultHandled = true
+        if (!success || pausedElapsed != null) return
+        // Normal successful results are at least five seconds apart. If a
+        // duplicate/overlapping event nevertheless arrives, preserve the
+        // currently playing clip instead of restarting or stacking it.
+        val start = startedAt
+        if (start != null && (now - start).coerceAtLeast(0L) < DURATION_MS) return
+        startedAt = now
+    }
+
+    /** Explicit session boundary, not a new gesture or formula. */
+    fun resetSession() {
         clearPlayback()
-        if (success) startedAt = now
+        resultHandled = true
     }
 
     private fun clearPlayback() {
@@ -81,11 +93,14 @@ class CentralVfxTimeline {
     fun sample(now: Long): List<Layer> {
         val start = startedAt ?: return emptyList()
         if (pausedElapsed != null) return emptyList()
-        val elapsed = (now - start).coerceAtLeast(0L)
-        if (elapsed >= DURATION_MS) {
+        val playbackElapsed = (now - start).coerceAtLeast(0L)
+        if (playbackElapsed >= DURATION_MS) {
             clearPlayback()
             return emptyList()
         }
+        // Keep the entire authored sequence and envelopes. Only the decorative
+        // clock is accelerated; no frame selection is deliberately removed.
+        val elapsed = playbackElapsed * PLAYBACK_SPEED
         if (elapsed < CORE_MS) {
             val index = (0 until CORE_COUNT).last { coreStart(it) <= elapsed }
             // One fixed diameter for the entire authored clip: no per-frame bbox scaling.
