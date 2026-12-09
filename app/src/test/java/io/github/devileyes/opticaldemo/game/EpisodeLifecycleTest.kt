@@ -170,7 +170,9 @@ class EpisodeLifecycleTest {
         s.advance(2899L, true)
         assertEquals("wp04/frames/11_shield_break/029.png", RysminogTimeline.sceneFrame(s.scene))
         s.advance(1L, true)
-        assertEquals(ScenePhase.CRAWL, s.scene.phase)
+        // Existing shield-break clip ends; the independent action clip
+        // may already be visible without replaying the shield break.
+        assertEquals(ScenePhase.WATER_SPIT, s.scene.phase)
         s.apply(SpellId.EVIL_EYE)
         assertEquals(ScenePhase.HIT, s.scene.phase)
     }

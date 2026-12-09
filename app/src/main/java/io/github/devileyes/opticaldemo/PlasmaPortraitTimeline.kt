@@ -20,14 +20,16 @@ object PlasmaPortraitTimeline {
         return "wp04/plasma_final/" + String.format(Locale.ROOT, "%03d.png", index)
     }
     fun placement(elapsedMs: Long, viewportW: Float, viewportH: Float,
-                  objectLeft: Float, objectTop: Float, objectW: Float, objectH: Float): Placement? {
+                  objectLeft: Float, objectTop: Float, objectW: Float, objectH: Float,
+                  objectScaleFactor: Float = .45f): Placement? {
         if (frameIndex(elapsedMs) == null || viewportW <= 0f || viewportH <= 0f ||
             objectW <= 0f || objectH <= 0f) return null
         // Match the measured bright core of authored adjacent art frames.
-        val oldScale = min(objectW / 640f, objectH / 360f) * .45f
+        val fit = min(objectW / 640f, objectH / 360f)
+        val oldScale = fit * objectScaleFactor.coerceIn(.45f, .8f)
         val initialScale = oldScale * 1.128f
         val coreX = objectLeft + objectW / 2f + (314.06f - 320f) * oldScale
-        val coreY = objectTop + objectH / 2f + (185.02f - 180f) * oldScale
+        val coreY = objectTop + objectH / 2f + 45f * fit * .45f + (185.02f - 225f) * oldScale
         val initialLeft = coreX - 184.27f * initialScale
         val initialTop = coreY - 338.73f * initialScale
         // Uniform cover, clipped only by the actual decorative viewport.

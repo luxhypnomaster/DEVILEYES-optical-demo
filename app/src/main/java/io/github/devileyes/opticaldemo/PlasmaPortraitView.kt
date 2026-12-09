@@ -29,6 +29,7 @@ class PlasmaPortraitView(context: Context) : View(context) {
     private var frames: List<Bitmap>? = null
     private var disposed = false
     private var elapsed: Long? = null
+    private var objectScaleFactor = .45f
     private var source: View? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
@@ -68,6 +69,7 @@ class PlasmaPortraitView(context: Context) : View(context) {
         val selected = choice.select(scene.phase == ScenePhase.ESSENCE_ABSORPTION, frames != null)
         val final = selected && PlasmaPortraitTimeline.frameIndex(scene.elapsedMs) != null
         source = sourceView
+        objectScaleFactor = RysminogTimeline.sceneScale(scene.distanceMilli)
         val next = if (final && visible) scene.elapsedMs else null
         if (elapsed != next) {
             elapsed = next
@@ -104,7 +106,7 @@ class PlasmaPortraitView(context: Context) : View(context) {
         val p = PlasmaPortraitTimeline.placement(time, width.toFloat(), height.toFloat(),
             (sourceLocation[0] - viewportLocation[0]).toFloat(),
             (sourceLocation[1] - viewportLocation[1]).toFloat(),
-            view.width.toFloat(), view.height.toFloat()) ?: return
+            view.width.toFloat(), view.height.toFloat(), objectScaleFactor) ?: return
         bounds.set(p.left, p.top, p.left + p.width, p.top + p.height)
         val g = p.brightness
         paint.colorFilter = if (g > 1.001f) ColorMatrixColorFilter(floatArrayOf(

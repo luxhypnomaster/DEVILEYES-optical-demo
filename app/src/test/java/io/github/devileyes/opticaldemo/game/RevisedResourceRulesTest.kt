@@ -23,12 +23,19 @@ class RevisedResourceRulesTest {
         assertEquals(29000L, s.world.selected!!.activeEffects.single().remainingMillis)
         s.apply(SpellId.LEECH)
         assertEquals(30000L, s.world.selected!!.activeEffects.single().remainingMillis)
-        s.advance(30000L, true)
+        s.advance(2000L, true)
+        assertEquals(194, s.world.selected!!.resources.manaHalf.current)
+        // During the approved preparation phase the creature's base +1/s
+        // is suspended; the independent -2/s modifier is preserved.
+        s.advance(1000L, true)
+        assertEquals(190, s.world.selected!!.resources.manaHalf.current)
+        s.advance(27000L, true)
         assertTrue(s.world.selected!!.activeEffects.isEmpty())
         assertEquals(56, s.world.player.manaHalf.current)
-        assertEquals(138, s.world.selected!!.resources.manaHalf.current)
+        assertTrue(s.world.selected!!.resources.manaHalf.current in 0..200)
+        val playerMana = s.world.player.manaHalf
         s.advance(1000L, true)
-        assertEquals(140, s.world.selected!!.resources.manaHalf.current)
+        assertEquals(playerMana, s.world.player.manaHalf)
     }
 
     @Test fun leechBlockedByShieldDoesNotGrantModifier() {

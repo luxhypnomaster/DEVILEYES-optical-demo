@@ -25,6 +25,7 @@ class RysminogSceneView(context: Context) : View(context) {
     private var scene = SceneSnapshot(ScenePhase.WAITING, 0L)
     private var portraitFinal = false
     private val clipCounts = mapOf("01_crawl" to 30, "09_spawn" to 30, "03_hit" to 30,
+        "02_water_spit" to 30, "12_melee_attack" to 30,
         "10_shield_hit" to 30, "11_shield_break" to 30, "04_dematerialization" to 30, "05_essence_transition" to 30,
         "06_essence_idle" to 58, "07_essence_absorption" to 30)
     private val availableClips = clipCounts.filter { (name, count) ->
@@ -84,7 +85,8 @@ class RysminogSceneView(context: Context) : View(context) {
     }
 
     fun renderScene(scene: SceneSnapshot, portraitFinal: Boolean = false) {
-        val phaseChanged = this.scene.phase != scene.phase || this.portraitFinal != portraitFinal
+        val phaseChanged = this.scene.phase != scene.phase ||
+            this.scene.distanceMilli != scene.distanceMilli || this.portraitFinal != portraitFinal
         this.scene = scene
         this.portraitFinal = portraitFinal
         val key = if (portraitFinal && scene.phase == ScenePhase.ESSENCE_ABSORPTION) null
@@ -126,10 +128,12 @@ class RysminogSceneView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val image = frame
-        // Initial virtual scene scale; provisional 45% of the previous full-width rendering.
-        val scale = min(width / 640f, height / 360f) * .45f
+        // Preserve the initial placement and common sprite pivot as the
+        // purely virtual encounter distance changes; no per-frame resizing.
+        val fit = min(width / 640f, height / 360f)
+        val scale = fit * RysminogTimeline.sceneScale(scene.distanceMilli)
         val left = width / 2f - 320f * scale
-        val top = height / 2f - 180f * scale
+        val top = height / 2f + 45f * fit * .45f - 225f * scale
         image?.let { canvas.drawBitmap(it, null, RectF(left, top, left + 640f * scale, top + 360f * scale), paint) }
         val text = when (scene.phase) {
             ScenePhase.ESSENCE_IDLE -> "Плазма: коснитесь центра"
@@ -141,6 +145,8 @@ class RysminogSceneView(context: Context) : View(context) {
             ScenePhase.SHIELD_BREAK -> if ("11_shield_break" !in availableClips) "Разрушение щита" else null
             ScenePhase.SPAWN -> if ("09_spawn" !in availableClips) "Ресурс появления недоступен" else null
             ScenePhase.CRAWL -> if ("01_crawl" !in availableClips) "Ресурс персонажа недоступен" else null
+            ScenePhase.WATER_SPIT -> if ("02_water_spit" !in availableClips) "Виртуальное действие" else null
+            ScenePhase.MELEE_ATTACK -> if ("12_melee_attack" !in availableClips) "Виртуальное действие" else null
             ScenePhase.EXILE_EXIT -> if ("09_spawn" !in availableClips) "Ресурс портала недоступен" else null
             else -> null
         } ?: if (image == null && desiredKey != null) "Загрузка изображения" else null

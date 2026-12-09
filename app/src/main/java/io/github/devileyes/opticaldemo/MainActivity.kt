@@ -48,7 +48,7 @@ import io.github.devileyes.opticaldemo.game.SpellId
 import io.github.devileyes.opticaldemo.game.Principle
 
 class MainActivity : ComponentActivity() {
-    private val session = VirtualSession()
+    private var session = VirtualSession()
     private val world get() = session.world
     private val castMana = CastManaLedger()
     private val draft = FormulaPreview()
@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var effectRows: LinearLayout
     private lateinit var effectScroll: ScrollView
     private var sessionAnchorMs: Long? = null
+    private var feedbackEpoch = 0L
     private val feedbackPreferences by lazy { getSharedPreferences("interface_feedback", MODE_PRIVATE) }
     private var hapticsEnabled: Boolean
         get() = feedbackPreferences.getBoolean("haptics", true)
@@ -77,6 +78,32 @@ class MainActivity : ComponentActivity() {
     private fun acknowledge(event: InterfaceEvent) {
         InterfaceFeedback.emit(seal, event, hapticsEnabled, gameVisible && foreground)
     }
+    private fun acknowledgePlayerDamage() {
+        val epoch = feedbackEpoch
+        acknowledge(InterfaceEvent.PLAYER_DAMAGE)
+        // Standard UI feedback, subject to existing settings and visibility.
+        // Never actuate an external device or continue feedback in a menu.
+        handler.postDelayed({
+            if (epoch == feedbackEpoch) acknowledge(InterfaceEvent.PLAYER_DAMAGE)
+        }, 120L)
+    }
+
+    private fun completeDefeatedSession() {
+        sessionAnchorMs = null
+        sessionStarted = false
+        feedbackEpoch++
+        clock.clear()
+        castMana.settle(world.player.manaHalf, true)
+        draft.clear()
+        seal.clearTrace()
+        seal.refresh()
+        centralVfx.beginAttempt()
+        resourceTint.stopEffects()
+        updateCastRing()
+        if (gameVisible) showMenu()
+        else artMenu.updateSession(false)
+    }
+
     private fun renderSceneArtwork() {
         val snapshot = session.scene
         val portrait = plasmaPortrait.renderScene(snapshot, rysminogScene, foreground && gameVisible)
@@ -88,8 +115,19 @@ class MainActivity : ComponentActivity() {
         val previousEffects = before.selected?.activeEffects.orEmpty().map {
             it.spellId to ((it.remainingMillis + 999L) / 1000L)
         }
+        val previousDamageEvents = session.playerDamageEvents
         session.advance((now - anchor).coerceAtLeast(0L), clock.active)
         sessionAnchorMs = now
+        if (session.playerDamageEvents != previousDamageEvents) {
+            acknowledgePlayerDamage()
+            // Existing bounded edge tint, not a hardware flash.
+            if (screenEffectEnabled)
+                ResourceCues.forChange(before.player, world.player)?.let { resourceTint.showCue(it) }
+        }
+        if (session.playerDefeated) {
+            completeDefeatedSession()
+            return
+        }
         renderSceneArtwork()
         val effects = world.selected?.activeEffects.orEmpty().map {
             it.spellId to ((it.remainingMillis + 999L) / 1000L)
@@ -101,7 +139,8 @@ class MainActivity : ComponentActivity() {
         override fun run() {
             if (!foreground || !gameVisible) return
             advanceSession(SystemClock.elapsedRealtime())
-            handler.postDelayed(this, 50L)
+            if (foreground && gameVisible && !session.playerDefeated)
+                handler.postDelayed(this, 50L)
         }
     }
     private fun startManaRegen() {
@@ -120,6 +159,7 @@ class MainActivity : ComponentActivity() {
             if (!foreground || !gameVisible || !clock.active) return
             val now = SystemClock.elapsedRealtime()
             advanceSession(now)
+            if (!gameVisible || !clock.active || session.playerDefeated) return
             if (clock.finishIfDue(now)) {
                 val spell = draft.resolve()
                 formula.text = if (spell != null) getString(R.string.game_formula_found, spell.displayName, spell.manaCost) else getString(R.string.game_formula_unknown)
@@ -347,6 +387,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun pausePuzzle() {
+        feedbackEpoch++
         handler.removeCallbacks(regenTick)
         val now = SystemClock.elapsedRealtime()
         advanceSession(now)
@@ -377,6 +418,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enterGame() {
+        if (!sessionStarted) {
+            feedbackEpoch++
+            session = VirtualSession()
+            clock.clear()
+            castMana.settle(world.player.manaHalf, true)
+            draft.clear()
+            seal.clearTrace()
+            centralVfx.beginAttempt()
+            resourceTint.stopEffects()
+            renderGame()
+        }
         sessionStarted = true
         gameVisible = true
         menuLayout.visibility = View.GONE
@@ -482,10 +534,10 @@ class MainActivity : ComponentActivity() {
             if (gameVisible && foreground) {
                 val now = SystemClock.elapsedRealtime()
                 advanceSession(now)
-                if (!clock.active && castMana.canPay(world.player.manaHalf, 4)) {
+                if (gameVisible && !session.playerDefeated && !clock.active && castMana.canPay(world.player.manaHalf, 4)) {
                     setPlayerMana(castMana.pay(world.player.manaHalf, 4))
                     beginCast(principle, now)
-                } else if (clock.active && clock.progress(now) < 1f && draft.principle != principle) {
+                } else if (gameVisible && !session.playerDefeated && clock.active && clock.progress(now) < 1f && draft.principle != principle) {
                     if (!draft.hasActivatedElement) {
                         castMana.restartPrinciple(world.player.manaHalf)?.let {
                             setPlayerMana(it)
@@ -498,11 +550,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-        }, { element ->
+        }, elementInput@{ element ->
             val now = SystemClock.elapsedRealtime()
             var accepted = false
             if (clock.active && gameVisible && foreground && clock.progress(now) < 1f) {
                 advanceSession(now)
+                if (!gameVisible || session.playerDefeated || !clock.active) return@elementInput false
                 if (draft.isClosure(element)) {
                     accepted = draft.add(element)
                 } else if (draft.canAddPaidElement(element)) {

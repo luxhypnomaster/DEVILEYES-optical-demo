@@ -6,10 +6,16 @@ import io.github.devileyes.opticaldemo.game.SceneSnapshot
 
 /** WP-04 manifest timing, visual playback only. */
 object RysminogTimeline {
+    /** Provisional art scale, derived only from the fictional encounter value. */
+    fun sceneScale(distanceMilli: Int): Float =
+        .45f + .35f * (1f - distanceMilli.coerceIn(0, 100000) / 100000f)
+
     fun sceneFrame(scene: SceneSnapshot): String? = when (scene.phase) {
         ScenePhase.WAITING, ScenePhase.EXILED, ScenePhase.DEFEATED -> null
         ScenePhase.SPAWN -> framePath(scene.elapsedMs.coerceIn(0L, 2999L))
         ScenePhase.CRAWL -> framePath(3000L + scene.elapsedMs)
+        ScenePhase.WATER_SPIT -> clipFrame("02_water_spit", scene.elapsedMs, 30, false)
+        ScenePhase.MELEE_ATTACK -> clipFrame("12_melee_attack", scene.elapsedMs, 30, false)
         ScenePhase.EXILE_EXIT -> framePath(2999L - scene.elapsedMs.coerceIn(0L, 2999L))
         ScenePhase.HIT -> clipFrame("03_hit", scene.elapsedMs, 30, false)
         ScenePhase.SHIELD_HIT -> clipFrame("10_shield_hit", scene.elapsedMs, 30, false)
@@ -38,7 +44,8 @@ object RysminogTimeline {
     fun availableFrame(scene: SceneSnapshot, clips: Set<String>): String? {
         val requested = sceneFrame(scene)
         if (requested != null && clipName(requested) in clips) return requested
-        if (scene.phase in setOf(ScenePhase.HIT, ScenePhase.SHIELD_HIT, ScenePhase.SHIELD_BREAK)) {
+        if (scene.phase in setOf(ScenePhase.HIT, ScenePhase.SHIELD_HIT, ScenePhase.SHIELD_BREAK,
+                ScenePhase.WATER_SPIT, ScenePhase.MELEE_ATTACK)) {
             val idle = framePath(3000L + scene.elapsedMs)
             if (clipName(idle) in clips) return idle
         }
