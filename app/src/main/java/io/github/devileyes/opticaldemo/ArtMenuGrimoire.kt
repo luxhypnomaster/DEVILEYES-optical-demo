@@ -22,6 +22,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import io.github.devileyes.opticaldemo.game.BookNavigation
+import io.github.devileyes.opticaldemo.game.BookSwipe
 import io.github.devileyes.opticaldemo.game.Figure
 import io.github.devileyes.opticaldemo.game.MenuLabels
 import io.github.devileyes.opticaldemo.game.Principle
@@ -151,8 +152,59 @@ class ArtMenuView(context: Context, private val select: (String) -> Unit) : Fram
 
 /** Original full pages only. Missing originals block the book, never substitute generated content. */
 class GrimoireView(context: Context, private val menuArtwork: () -> Bitmap,
+                   private val hapticsEnabled: () -> Boolean,
+                   private val feedbackActive: () -> Boolean,
                    private val returnToMenu: () -> Unit) : FrameLayout(context) {
     private val nav = BookNavigation()
+    private val pageFeedback = PageTurnFeedback(context)
+
+    fun stopFeedback() = pageFeedback.stop()
+    fun dispose() = pageFeedback.dispose()
+
+    private fun turnPage(direction: BookSwipe.Direction) {
+        if (!isShown || !allOriginalPagesPresent) return
+        val changed = when (direction) {
+            BookSwipe.Direction.NEXT -> nav.next()
+            BookSwipe.Direction.PREVIOUS -> nav.previous()
+        }
+        if (changed && renderPage() && feedbackActive()) {
+            pageFeedback.play()
+            InterfaceFeedback.emit(this, InterfaceEvent.PAGE_TURN,
+                hapticsEnabled(), true)
+        }
+    }
+
+    /** Only the page picture receives swipes; the bottom controls remain separate. */
+    private fun installSwipe(view: ImageView) {
+        var pointer = -1
+        var startX = 0f
+        var startY = 0f
+        view.isSoundEffectsEnabled = false
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    pointer = event.getPointerId(0)
+                    startX = event.x
+                    startY = event.y
+                }
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP,
+                MotionEvent.ACTION_CANCEL -> pointer = -1
+                MotionEvent.ACTION_UP -> {
+                    val index = event.findPointerIndex(pointer)
+                    pointer = -1
+                    if (index >= 0) {
+                        val dx = event.getX(index) - startX
+                        val dy = event.getY(index) - startY
+                        val threshold = maxOf(context.dpArt(48).toFloat(), v.width * .12f)
+                        val direction = BookSwipe.classify(dx, dy, threshold)
+                        if (direction != null) turnPage(direction)
+                        else v.performClick()
+                    }
+                }
+            }
+            true
+        }
+    }
     private val originalPages = listOf(
         "01_art_of_magic.png", "02_light.png", "03_life.png", "04_darkness.png", "05_death.png"
     )
@@ -176,11 +228,12 @@ class GrimoireView(context: Context, private val menuArtwork: () -> Bitmap,
             isEnabled = enabled
             isFocusable = enabled
             isClickable = enabled
+            isSoundEffectsEnabled = false
             alpha = if (enabled) 1f else .35f
             if (enabled) setOnClickListener { action() }
         }
 
-    private fun renderPage() {
+    private fun renderPage(): Boolean {
         removeAllViews()
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -198,6 +251,7 @@ class GrimoireView(context: Context, private val menuArtwork: () -> Bitmap,
                 contentDescription = titles[nav.page] + ", " + (nav.page + 1) + " из 5"
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 setImageBitmap(bitmap)
+                installSwipe(this)
             }, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
             // Diagnostic only; a release with missing originals is rejected by Gradle.
@@ -214,7 +268,7 @@ class GrimoireView(context: Context, private val menuArtwork: () -> Bitmap,
             setMargins(margin, 0, margin, 0)
         }
         bar.addView(arrow("‹", "Предыдущая страница", bitmap != null && nav.hasPrevious) {
-            if (nav.previous()) renderPage()
+            turnPage(BookSwipe.Direction.PREVIOUS)
         }, position(Gravity.START or Gravity.CENTER_VERTICAL))
         bar.addView(android.widget.ImageButton(context).apply {
             setImageBitmap(menuArtwork())
@@ -225,10 +279,11 @@ class GrimoireView(context: Context, private val menuArtwork: () -> Bitmap,
             setOnClickListener { returnToMenu() }
         }, FrameLayout.LayoutParams(context.dpArt(64), context.dpArt(64), Gravity.CENTER))
         bar.addView(arrow("›", "Следующая страница", bitmap != null && nav.hasNext) {
-            if (nav.next()) renderPage()
+            turnPage(BookSwipe.Direction.NEXT)
         }, position(Gravity.END or Gravity.CENTER_VERTICAL))
         panel.addView(bar, LinearLayout.LayoutParams(-1, context.dpArt(72)))
         addView(panel, LayoutParams(-1, -1))
+        return bitmap != null
     }
 }
 

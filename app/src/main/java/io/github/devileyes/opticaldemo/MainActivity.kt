@@ -197,6 +197,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (::grimoire.isInitialized) grimoire.stopFeedback()
         rysminogScene.pausePlayback()
         foreground = false
         pausePuzzle()
@@ -207,6 +208,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (::grimoire.isInitialized) grimoire.dispose()
         rysminogScene.dispose()
         super.onDestroy()
     }
@@ -352,6 +354,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showMenu() {
+        if (::grimoire.isInitialized) grimoire.stopFeedback()
         rysminogScene.pausePlayback()
         gameVisible = false
         pausePuzzle()
@@ -580,7 +583,8 @@ class MainActivity : ComponentActivity() {
                 "exit" -> finish()
             }
         }
-        grimoire = GrimoireView(this, { pentagramArtwork() }) { showMenu() }.apply { visibility = View.GONE }
+        grimoire = GrimoireView(this, { pentagramArtwork() }, { hapticsEnabled },
+            { foreground && !gameVisible }) { showMenu() }.apply { visibility = View.GONE }
         infoSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER

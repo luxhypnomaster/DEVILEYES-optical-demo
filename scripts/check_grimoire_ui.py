@@ -96,6 +96,20 @@ def main():
         adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
         time.sleep(0.35)
 
+    def swipe(root, index, direction):
+        x1, y1, x2, y2 = bounds(node(root, title(index)))
+        w, h = x2-x1, y2-y1
+        left, right = x1+w//5, x2-w//5
+        middle = (y1+y2)//2
+        if direction == "left":
+            start, end = (right, middle), (left, middle)
+        elif direction == "right":
+            start, end = (left, middle), (right, middle)
+        else:
+            start, end = ((x1+x2)//2, y1+h//5), ((x1+x2)//2, y2-h//5)
+        adb("shell", "input", "swipe", str(start[0]), str(start[1]), str(end[0]), str(end[1]), "350")
+        time.sleep(0.35)
+
     def assert_direction(root, label, enabled):
         matches = find_all(root, label)
         if enabled:
@@ -151,6 +165,21 @@ def main():
     for i in range(4, 0, -1):
         tap(root, PREVIOUS)
         root = snapshot(expected=title(i-1))
+    # The same page area supports swipes, without changing button behavior.
+    swipe(root, 0, "right")
+    root = snapshot(expected=title(0))
+    swipe(root, 0, "vertical")
+    root = snapshot(expected=title(0))
+    tap(root, title(0))
+    root = snapshot(expected=title(0))
+    for i in range(4):
+        swipe(root, i, "left")
+        root = snapshot(f"swipe-next-{i+2}", title(i+1))
+    swipe(root, 4, "left")
+    root = snapshot(expected=title(4))
+    for i in range(4, 0, -1):
+        swipe(root, i, "right")
+        root = snapshot(f"swipe-previous-{i}", title(i-1))
     tap(root, MENU)
     root = snapshot(expected=BOOK)
     tap(root, BOOK)
@@ -176,7 +205,7 @@ def main():
     tap(root, SCREEN)
     root = snapshot("settings-restored", HAPTICS)
     assert checked(root, HAPTICS) == h and checked(root, SCREEN) == s
-    message = "PASS: five original image views, ordered non-cyclic navigation, no overlapping controls, both returns to menu, independent persistent UI preferences."
+    message = "PASS: five original image views, ordered non-cyclic navigation, no overlapping controls, both returns to menu, independent persistent UI preferences; swipes both ways, no wrap, tap/vertical gesture unchanged."
     print(message)
     (output / "result.txt").write_text(message + "\n", encoding="utf-8")
 
