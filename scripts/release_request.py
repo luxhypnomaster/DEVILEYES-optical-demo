@@ -14,6 +14,8 @@ REF = "refs/heads/" + BRANCH
 TAG_PREFIX = "devileyes-release-v"
 ARTIFACT_PREFIX = "DEVILEYES-release-v"
 WORKFLOW_ID = 444426395
+PR_ID = 5704359893
+REPO_ID = 1487325287
 BASELINE = 11
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 VERSION = re.compile(r"[1-9][0-9]{0,8}\Z")
@@ -37,7 +39,7 @@ def read_request(path, raw):
     require(path == f"release/requests/v{version}.json", "Request filename/version mismatch")
     return version, target, run
 
-def check_ci(run, jobs, target):
+def check_ci(run, jobs, target, request_sha):
     require(run.get("head_sha") == target and run.get("head_branch") == BRANCH,
             "CI source mismatch")
     require(run.get("workflow_id") == WORKFLOW_ID and run.get("event") == "pull_request"
@@ -45,9 +47,17 @@ def check_ci(run, jobs, target):
     require(run.get("repository", {}).get("full_name") == REPO
             and run.get("head_repository", {}).get("full_name") == REPO, "Foreign CI source")
     require(run.get("status") == "completed" and run.get("conclusion") == "success", "CI not successful")
-    require(any(p.get("number") == 3 and p.get("head", {}).get("sha") == target
+    # The run's own head_sha above is the historical tested commit.
+    # GitHub may hydrate the associated PR's nested head.sha from the
+    # current branch after the request is appended. Accept only the
+    # tested parent or the exact verified one-file request commit.
+    require(any(p.get("number") == 3 and p.get("id") == PR_ID
+                and p.get("head", {}).get("sha") in (target, request_sha)
                 and p.get("head", {}).get("ref") == BRANCH
-                and p.get("base", {}).get("ref") == "main" for p in run.get("pull_requests", [])),
+                and p.get("head", {}).get("repo", {}).get("id") == REPO_ID
+                and p.get("base", {}).get("ref") == "main"
+                and p.get("base", {}).get("repo", {}).get("id") == REPO_ID
+                for p in run.get("pull_requests", [])),
             "CI not for this exact PR")
     for name in ("build", "verify-grimoire-ui"):
         matches = [j for j in jobs if j.get("name") == name]
@@ -119,13 +129,15 @@ def validate():
     branch = api("git/ref/heads/" + BRANCH)
     require(branch.get("object", {}).get("sha") == request_sha, "Branch advanced; stale request")
     pr = api("pulls/3")
-    require(pr.get("state") == "open" and pr.get("head", {}).get("sha") == request_sha
+    require(pr.get("id") == PR_ID and pr.get("number") == 3
+            and pr.get("state") == "open" and pr.get("head", {}).get("sha") == request_sha
             and pr.get("head", {}).get("ref") == BRANCH
             and pr.get("head", {}).get("repo", {}).get("full_name") == REPO
             and pr.get("base", {}).get("ref") == "main"
             and pr.get("base", {}).get("repo", {}).get("full_name") == REPO, "PR identity mismatch")
     run = api(f"actions/runs/{run_id}")
-    check_ci(run, list(pages(f"actions/runs/{run_id}/jobs?filter=latest", "jobs")), target)
+    require(run.get("id") == run_id, "CI run ID mismatch")
+    check_ci(run, list(pages(f"actions/runs/{run_id}/jobs?filter=latest", "jobs")), target, request_sha)
     tags = [r["ref"] for r in pages("git/matching-refs/tags/" + TAG_PREFIX)]
     artifacts = [a["name"] for a in pages("actions/artifacts", "artifacts")]
     requests = git("ls-tree", "-r", "--name-only", target, "--", "release/requests/").splitlines()
