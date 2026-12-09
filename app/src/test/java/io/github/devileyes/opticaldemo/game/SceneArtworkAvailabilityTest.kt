@@ -27,4 +27,13 @@ class SceneArtworkAvailabilityTest {
             assertNull(RysminogTimeline.availableFrame(SceneSnapshot(it, 0), clips))
         }
     }
+    @Test fun shieldBreakUsesItsOwnClipWithoutReplayingShieldHit() {
+        val scene = SceneSnapshot(ScenePhase.SHIELD_BREAK, 2999L)
+        assertEquals("wp04/frames/11_shield_break/029.png",
+            RysminogTimeline.availableFrame(scene, setOf("01_crawl", "10_shield_hit", "11_shield_break")))
+        assertEquals("wp04/frames/01_crawl/029.png",
+            RysminogTimeline.availableFrame(scene, setOf("01_crawl", "10_shield_hit")))
+        assertNull(RysminogTimeline.availableFrame(scene, setOf("10_shield_hit")))
+    }
+
 }

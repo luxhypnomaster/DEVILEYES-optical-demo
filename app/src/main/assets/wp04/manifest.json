@@ -211,9 +211,9 @@
         331
       ],
       "registration_scale_xy_offset": [
-        1.0,
-        0.0,
-        0.0
+        1,
+        0,
+        0
       ],
       "output_first_bbox": [
         152,
@@ -1060,6 +1060,330 @@
         "72ad82d22db8500d0ec7c44cb8585c8954b78eda110034827a353ea199b18d18",
         "1b0a605894ff1881f697a0a0c1dcab501c7f486e0e178006bac389fde44168c2",
         "88ce79201c53fcc2ac2ea594f08bb761c2ed971dd84df0af82e2d60900f1a472"
+      ]
+    },
+    "11_shield_break": {
+      "source_file": "11_SHIELD_BREAK_4340.gif",
+      "state_ru": "Разрушение щита",
+      "source_sha256": "5d25271065e9c73c282d04535ee11338775f6c2a7100aa50a4e6e69bd76e28d0",
+      "source_drive_url": "https://drive.google.com/file/d/15RX-A-o6jJdS2Dp0zMEeez6HORtdpzhp/view",
+      "duplicate_uploaded_file": "4488.gif",
+      "duplicate_sha256": "f56bc98e2a8079726de26533264db654af879b77164afdb94c570299428a99ec",
+      "decoded_frames_equal": true,
+      "source_loop": 0,
+      "source_transparency": false,
+      "durations_ms": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "source_size": [
+        640,
+        360
+      ],
+      "frame_count": 30,
+      "duration_ms": 3000,
+      "playback": "once",
+      "first_bbox": [
+        155,
+        22,
+        487,
+        320
+      ],
+      "last_bbox": [
+        156,
+        23,
+        486,
+        319
+      ],
+      "registration_scale_xy_offset": [
+        0.9966442953020134,
+        -2.92281879194627,
+        7.0738255033556925
+      ],
+      "output_first_bbox": [
+        151,
+        29,
+        482,
+        326
+      ],
+      "output_last_bbox": [
+        153,
+        30,
+        481,
+        325
+      ],
+      "pivot_px": [
+        320,
+        225
+      ],
+      "frame_size": [
+        640,
+        360
+      ],
+      "edge_touch_frames": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ],
+      "frame_path_pattern": "frames/11_shield_break/%03d.png",
+      "source_gif_loop_meaning": "infinite",
+      "import_status": "REVIEW: PNG RGBA candidate, not Android-tested",
+      "frame_file_sha256": [
+        "2d58bcd29c0c03e71c3b4c8002c4c5bff26a9d6c3b5c70a049b1d564042fec6e",
+        "62acc0a8b654dd25fdb38401e543c51462e77eb98d5c54a98d452dbe4c48d22e",
+        "a5b4bd285637038b1dc440a0e31ceb7afe5705206179b244b48146bbd5847b31",
+        "8928bca7bbb8a2fae1aa0e82320db914f94e8fe55c2c5772dd4da2c5e1f053c0",
+        "e5f5a331d37d399fa1838c9783281582a9f828be1d93abba24163bdc6179867d",
+        "257527e9c5fc78abc79cb8852b392cc8a500e011c9ec66bcf50136f082e99462",
+        "dea6c4da27c1ac6d5f5ee43a8af8de06634db8363dd03c41d15925cd9a598c95",
+        "0abeb3ed877514248037d73dd74cdfe54d594132d44cf254bd952fb50b7c90ec",
+        "e7da3f34339613f296038e6a75946eac5c62991e5c9854508f7a961064c9948c",
+        "3c0e5ddd2c0de9a41b0fb4981f177330df2aaa2163510a662c84c6f4f39cc4e1",
+        "d019bea659268210645ddfe90087c654b7390a36d8fd3949dfe2194d51a77178",
+        "d80fb0f3eabbd13ab27768cc41696d6d1bde91a5c7c721195cf7883b6a513c0b",
+        "23024093d16ebc342df23e105595df983730597dfd972795ef976f47bfdc81ac",
+        "df9c33c8cfbccd5951ebf098350c9b52e5869dcce35f2ed26c5d49596fc5761e",
+        "687c9e514b8b78e4f605b6632703b50a12052d478c2e8ddbe1646f1034502534",
+        "42f4a74384f3503b451c968bbab032e1607855d26f2381bab0b65b54050be6e0",
+        "8e8ce86bfe88179b9f6adafcd7319dd2c1c072a83598573d4a47775dff4fdcaf",
+        "525a2ce46d5807f0e496fe4ff244c64820d244e0c7f5433ece5b84354ebd5338",
+        "1d29c182c406ef740c9b975237fab69d88ed938a7605a5d392498560ba507ad6",
+        "55c46ee8419a940fc932d58d67550dd677b93db3ee62400a0ad934e4b4a54681",
+        "3e8085527e7a108912387488f9c3cba027a9fbfbb81958e2ae1226128ad2c178",
+        "78fd1f9bdbfacf724a1300cfb56b7a68b313d437bc4173097c6623c9e5baedc2",
+        "5ff61b43c5bd858f590807f35b1d5475afe6864378023dda4575824a409a6f1d",
+        "036fa6264fbbafc9a46020b94abee92eb29acd546baadb521c7cf7cd4fea71a9",
+        "75ac60c12f145ce12ee6034afc5ad3b0434107d307c653f8f6776da1cf529f77",
+        "3a3132b2169a92a2cb165838762eb8f0a3a6c5c8f8d30dd40519727f9661817d",
+        "9f6ed745ae85ed3c2d687ad9257501ebd88930ff9181e1922f815a96d3d616cb",
+        "04a472cf53447305b4c78fbf40c3943639f7a2b3b61ba180af856e232bb959db",
+        "5462d162be62f538ff36c2a8cad03e2b55b04ac8e3d1f946db099b0bb54e9012",
+        "b8863bf407f144d42d62786895721be1ad1e1a0bbd225e87306beaab81537e35"
+      ],
+      "bbox_alpha_threshold": 20,
+      "per_frame_bbox": [
+        [
+          151,
+          29,
+          482,
+          326
+        ],
+        [
+          151,
+          29,
+          482,
+          326
+        ],
+        [
+          151,
+          30,
+          483,
+          326
+        ],
+        [
+          0,
+          32,
+          483,
+          326
+        ],
+        [
+          0,
+          33,
+          483,
+          326
+        ],
+        [
+          0,
+          34,
+          483,
+          325
+        ],
+        [
+          0,
+          34,
+          484,
+          325
+        ],
+        [
+          0,
+          35,
+          484,
+          326
+        ],
+        [
+          82,
+          8,
+          491,
+          340
+        ],
+        [
+          87,
+          8,
+          491,
+          340
+        ],
+        [
+          115,
+          8,
+          491,
+          340
+        ],
+        [
+          67,
+          8,
+          491,
+          340
+        ],
+        [
+          37,
+          9,
+          494,
+          352
+        ],
+        [
+          0,
+          7,
+          490,
+          360
+        ],
+        [
+          0,
+          7,
+          493,
+          360
+        ],
+        [
+          0,
+          7,
+          521,
+          360
+        ],
+        [
+          0,
+          7,
+          574,
+          360
+        ],
+        [
+          0,
+          7,
+          611,
+          360
+        ],
+        [
+          0,
+          7,
+          578,
+          360
+        ],
+        [
+          0,
+          7,
+          603,
+          360
+        ],
+        [
+          0,
+          7,
+          618,
+          360
+        ],
+        [
+          0,
+          7,
+          635,
+          360
+        ],
+        [
+          0,
+          7,
+          635,
+          360
+        ],
+        [
+          0,
+          7,
+          635,
+          360
+        ],
+        [
+          10,
+          11,
+          553,
+          360
+        ],
+        [
+          153,
+          29,
+          481,
+          325
+        ],
+        [
+          153,
+          29,
+          481,
+          325
+        ],
+        [
+          153,
+          29,
+          481,
+          325
+        ],
+        [
+          153,
+          30,
+          481,
+          325
+        ],
+        [
+          153,
+          30,
+          481,
+          325
+        ]
       ]
     }
   }

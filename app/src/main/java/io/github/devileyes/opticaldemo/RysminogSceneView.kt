@@ -24,7 +24,7 @@ class RysminogSceneView(context: Context) : View(context) {
     private var desiredKey: String? = null
     private var scene = SceneSnapshot(ScenePhase.WAITING, 0L)
     private val clipCounts = mapOf("01_crawl" to 30, "09_spawn" to 30, "03_hit" to 30,
-        "10_shield_hit" to 30, "04_dematerialization" to 30, "05_essence_transition" to 30,
+        "10_shield_hit" to 30, "11_shield_break" to 30, "04_dematerialization" to 30, "05_essence_transition" to 30,
         "06_essence_idle" to 58, "07_essence_absorption" to 30)
     private val availableClips = clipCounts.filter { (name, count) ->
         runCatching { context.assets.list("wp04/frames/$name").orEmpty().count { it.endsWith(".png") } == count }
@@ -135,6 +135,7 @@ class RysminogSceneView(context: Context) : View(context) {
             ScenePhase.ESSENCE_TRANSITION -> if (image == null) "Переход в плазму" else null
             ScenePhase.HIT -> if ("03_hit" !in availableClips) "Изменение здоровья" else null
             ScenePhase.SHIELD_HIT -> if ("10_shield_hit" !in availableClips) "Изменение щита" else null
+            ScenePhase.SHIELD_BREAK -> if ("11_shield_break" !in availableClips) "Разрушение щита" else null
             ScenePhase.SPAWN -> if ("09_spawn" !in availableClips) "Ресурс появления недоступен" else null
             ScenePhase.CRAWL -> if ("01_crawl" !in availableClips) "Ресурс персонажа недоступен" else null
             ScenePhase.EXILE_EXIT -> if ("09_spawn" !in availableClips) "Ресурс портала недоступен" else null

@@ -2,7 +2,7 @@ package io.github.devileyes.opticaldemo.game
 
 /** Local fictional game state only. No inputs from the camera, sensors or hardware. */
 enum class ScenePhase { WAITING, SPAWN, CRAWL, EXILE_EXIT, EXILED, DEFEATED,
-    DEMATERIALIZATION, ESSENCE_TRANSITION, ESSENCE_IDLE, ESSENCE_ABSORPTION, HIT, SHIELD_HIT }
+    DEMATERIALIZATION, ESSENCE_TRANSITION, ESSENCE_IDLE, ESSENCE_ABSORPTION, HIT, SHIELD_HIT, SHIELD_BREAK }
 data class SceneSnapshot(val phase: ScenePhase, val elapsedMs: Long)
 
 class VirtualSession {
@@ -201,6 +201,8 @@ class VirtualSession {
                 world = world.replace(target.copy(resources = next, activeEffects = effects))
                 when {
                     next.health.current == 0 -> { defeatedAt = activeMs; visualEvent = null }
+                    // Select only the presentation clip from committed fictional resource changes.
+                    r.shield.current > 0 && next.shield.current == 0 -> visualEvent = ScenePhase.SHIELD_BREAK to activeMs
                     next.health.current < r.health.current -> visualEvent = ScenePhase.HIT to activeMs
                     next.shield.current < r.shield.current -> visualEvent = ScenePhase.SHIELD_HIT to activeMs
                 }

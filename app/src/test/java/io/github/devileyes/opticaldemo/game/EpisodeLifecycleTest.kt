@@ -151,4 +151,28 @@ class EpisodeLifecycleTest {
         assertEquals(a.scene, b.scene)
         assertEquals(a.world, b.world)
     }
+    @Test fun shieldBreakHasIndependentFiniteVisualClip() {
+        val s = ready()
+        s.apply(SpellId.EVIL_EYE)
+        assertEquals(ScenePhase.SHIELD_HIT, s.scene.phase)
+        s.advance(3000L, true)
+        s.apply(SpellId.EVIL_EYE)
+        assertEquals(0, s.world.selected!!.resources.shield.current)
+        assertEquals(ScenePhase.SHIELD_BREAK, s.scene.phase)
+        assertEquals("wp04/frames/11_shield_break/000.png", RysminogTimeline.sceneFrame(s.scene))
+        s.advance(100L, true)
+        assertEquals("wp04/frames/11_shield_break/001.png", RysminogTimeline.sceneFrame(s.scene))
+        s.pause()
+        val snapshot = s.scene
+        s.advance(50000L, true)
+        assertEquals(snapshot, s.scene)
+        s.resume()
+        s.advance(2899L, true)
+        assertEquals("wp04/frames/11_shield_break/029.png", RysminogTimeline.sceneFrame(s.scene))
+        s.advance(1L, true)
+        assertEquals(ScenePhase.CRAWL, s.scene.phase)
+        s.apply(SpellId.EVIL_EYE)
+        assertEquals(ScenePhase.HIT, s.scene.phase)
+    }
+
 }

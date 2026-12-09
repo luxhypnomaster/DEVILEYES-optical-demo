@@ -13,6 +13,7 @@ object RysminogTimeline {
         ScenePhase.EXILE_EXIT -> framePath(2999L - scene.elapsedMs.coerceIn(0L, 2999L))
         ScenePhase.HIT -> clipFrame("03_hit", scene.elapsedMs, 30, false)
         ScenePhase.SHIELD_HIT -> clipFrame("10_shield_hit", scene.elapsedMs, 30, false)
+        ScenePhase.SHIELD_BREAK -> clipFrame("11_shield_break", scene.elapsedMs, 30, false)
         ScenePhase.DEMATERIALIZATION -> clipFrame("04_dematerialization", scene.elapsedMs, 30, false)
         ScenePhase.ESSENCE_TRANSITION -> clipFrame("05_essence_transition", scene.elapsedMs, 30, false)
         ScenePhase.ESSENCE_IDLE -> clipFrame("06_essence_idle", scene.elapsedMs, 58, true)
@@ -37,7 +38,7 @@ object RysminogTimeline {
     fun availableFrame(scene: SceneSnapshot, clips: Set<String>): String? {
         val requested = sceneFrame(scene)
         if (requested != null && clipName(requested) in clips) return requested
-        if (scene.phase == ScenePhase.HIT || scene.phase == ScenePhase.SHIELD_HIT) {
+        if (scene.phase in setOf(ScenePhase.HIT, ScenePhase.SHIELD_HIT, ScenePhase.SHIELD_BREAK)) {
             val idle = framePath(3000L + scene.elapsedMs)
             if (clipName(idle) in clips) return idle
         }
