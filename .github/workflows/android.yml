@@ -32,6 +32,8 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-35 build-tools;35.0.0'
+      - name: Validate release-request policy
+        run: python3 -m unittest discover -s scripts -p test_release_request.py
       - name: Build and verify
         run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
       - name: Publish unit test and lint reports
@@ -57,6 +59,10 @@ jobs:
           RELEASE_VERSION_CODE: ${{ inputs.release_version_code }}
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_REF" == "refs/heads/review/mvp01-1-game-shell" ]]; then
+            echo "Legacy review-branch signing disabled. Use a verified release request."
+            exit 1
+          fi
           mkdir -p pk011-input
           if [[ -n "$RELEASE_VERSION_CODE" ]]; then
             [[ "$RELEASE_VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ ]]

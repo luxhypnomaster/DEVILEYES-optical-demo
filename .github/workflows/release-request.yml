@@ -1,0 +1,187 @@
+name: Protected release request
+on:
+  push:
+    branches: [review/mvp01-1-game-shell]
+    paths: ['release/requests/v*.json']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devileyes-release-requests
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.repository == 'luxhypnomaster/DEVILEYES-optical-demo' && github.ref == 'refs/heads/review/mvp01-1-game-shell'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      source_sha: ${{ steps.check.outputs.source_sha }}
+      ci_run_id: ${{ steps.check.outputs.ci_run_id }}
+      request_sha: ${{ steps.check.outputs.request_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify request policy
+        run: python3 -m unittest discover -s scripts -p test_release_request.py
+      - name: Check exact verified source and version
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_request.py validate
+
+  build:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+      - name: Build exact verified source without signing secrets
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          SOURCE_SHA: ${{ needs.validate.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          [[ "$VERSION" =~ ^[1-9][0-9]{0,8}$ ]]
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug -PdevileyesReleaseVersionCode="$VERSION" :app:assembleRelease
+          mkdir -p candidate
+          cp app/build/outputs/apk/release/app-release-unsigned.apk candidate/release.apk
+          (cd candidate && sha256sum release.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-input-NOT-FOR-UPDATE
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 3
+
+  reserve:
+    needs: [validate, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.reserve.outputs.version }}
+      source_sha: ${{ steps.reserve.outputs.source_sha }}
+      ci_run_id: ${{ steps.reserve.outputs.ci_run_id }}
+      request_sha: ${{ steps.reserve.outputs.request_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Atomically reserve a never-reused versionCode
+        id: reserve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_request.py reserve
+
+  sign:
+    needs: [validate, build, reserve]
+    if: github.repository == 'luxhypnomaster/DEVILEYES-optical-demo' && github.ref == 'refs/heads/review/mvp01-1-game-shell'
+    runs-on: ubuntu-latest
+    environment: devileyes-update-signing
+    concurrency:
+      group: devileyes-update-signing
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - name: Confirm first attempt and matching reservation
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          RESERVED_VERSION: ${{ needs.reserve.outputs.version }}
+          SOURCE: ${{ needs.validate.outputs.source_sha }}
+          RESERVED_SOURCE: ${{ needs.reserve.outputs.source_sha }}
+          REQUEST_SHA: ${{ needs.reserve.outputs.request_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$VERSION" == "$RESERVED_VERSION" && "$SOURCE" == "$RESERVED_SOURCE" ]]
+          [[ "$REQUEST_SHA" == "$GITHUB_SHA" ]]
+          ref="repos/$GITHUB_REPOSITORY/git/ref/tags/devileyes-release-v$VERSION"
+          [[ "$(gh api "$ref" --jq .object.sha)" == "$REQUEST_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/review/mvp01-1-game-shell" --jq .object.sha)" == "$REQUEST_SHA" ]]
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-input-NOT-FOR-UPDATE
+          path: candidate
+      - name: Verify candidate checksum
+        run: |
+          set -euo pipefail
+          cd candidate
+          sha256sum -c SHA256SUMS
+      - name: Sign and validate permanent release
+        env:
+          VERSION: ${{ needs.reserve.outputs.version }}
+          SOURCE_SHA: ${{ needs.reserve.outputs.source_sha }}
+          VERIFIED_CI: ${{ needs.reserve.outputs.ci_run_id }}
+          REQUEST_SHA: ${{ needs.reserve.outputs.request_sha }}
+          KEYSTORE_B64: ${{ secrets.DEVILEYES_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.DEVILEYES_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DEVILEYES_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DEVILEYES_KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ vars.DEVILEYES_PREVIOUS_CERT_SHA256 }}
+          PREVIOUS_VERSION_CODE: ${{ vars.DEVILEYES_PREVIOUS_VERSION_CODE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_B64:?Authorized keystore not configured}"
+          : "${STORE_PASSWORD:?Store password not configured}"
+          : "${KEY_ALIAS:?Key alias not configured}"
+          : "${KEY_PASSWORD:?Key password not configured}"
+          [[ "${EXPECTED_CERT_SHA256,,}" == "847587fe61d2665fb3a34071a0406c93bb5f75cc1e4916987ccfa54bbb3f937d" ]]
+          [[ "$PREVIOUS_VERSION_CODE" =~ ^[0-9]{1,9}$ ]]
+          [[ "$VERSION" =~ ^[1-9][0-9]{0,8}$ ]]
+          (( VERSION > 11 && VERSION > 10#$PREVIOUS_VERSION_CODE ))
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
+          mkdir -p signed
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out signed/release.apk candidate/release.apk
+          "$tools/apksigner" verify --verbose --print-certs signed/release.apk > signed/release.signing-report.txt
+          mapfile -t fingerprints < <(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' signed/release.signing-report.txt)
+          [[ "${#fingerprints[@]}" == 1 ]]
+          [[ "${fingerprints[0],,}" == "${EXPECTED_CERT_SHA256,,}" ]]
+          badging="$("$tools/aapt" dump badging signed/release.apk)"
+          package="$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          version="$(printf '%s\n' "$badging" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")"
+          [[ "$package" == "io.github.devileyes.opticaldemo" && "$version" == "$VERSION" ]]
+          printf 'applicationId=%s\nversionCode=%s\ncertificateSHA256=%s\n' "$package" "$version" "${fingerprints[0]}" >> signed/release.signing-report.txt
+          printf 'commit=%s\nrequest_commit=%s\nverified_ci=%s\nworkflow_run=%s\nprevious_versionCode=%s\n' "$SOURCE_SHA" "$REQUEST_SHA" "$VERIFIED_CI" "$GITHUB_RUN_ID" "$PREVIOUS_VERSION_CODE" > signed/identity.txt
+          (cd signed && sha256sum release.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DEVILEYES-release-v${{ needs.reserve.outputs.version }}
+          path: signed/
+          if-no-files-found: error
