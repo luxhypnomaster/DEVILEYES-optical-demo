@@ -538,7 +538,7 @@ class MainActivity : ComponentActivity() {
         centralVfx = CentralVfxView(this)
         sealLayers.addView(centralVfx, FrameLayout.LayoutParams(-1, -1))
         castRing = CastRingView(this)
-        val ornament = ornamentalHud(this) { seal.selectedMedallionBounds() }
+        val ornament = ornamentalHud(this, { seal.medallionBoundsAt(it) }) { seal.selectedMedallionBounds() }
         val personalHalo = PersonalHaloView(this, { draft.principle }, { seal.selectedMedallionBounds() })
         seal.onPrincipleVisualChanged = {
             ornament.invalidate()

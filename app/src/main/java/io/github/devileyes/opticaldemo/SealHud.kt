@@ -126,6 +126,11 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     fun selectedMedallionBounds(): RectF? {
         val index = powers.indexOf(draft.principle)
         if (index < 0) return null
+        return medallionBoundsAt(index)
+    }
+    /** Artwork follows the existing button layout; it never redefines hit regions. */
+    fun medallionBoundsAt(index: Int): RectF? {
+        if (index !in 0 until childCount) return null
         val child = getChildAt(index)
         if (child.width <= 0 || child.height <= 0) return null
         return RectF(child.left.toFloat(), child.top.toFloat(), child.right.toFloat(), child.bottom.toFloat())
@@ -250,10 +255,14 @@ class SealHud(context: Context, private val draft: FormulaPreview,
         val cx = leftEdge + side / 2
         val cy = topEdge + side / 2
         paint.style = Paint.Style.STROKE
-        paint.color = gold
+        paint.color = Color.argb(100, 204, 175, 111)
         paint.strokeWidth = dp(1)
-        // The approved decorative frame already provides the outer border.
+        // Minimal decorative rings, independent of all touch geometry.
         canvas.drawCircle(cx, cy, side * .29f, paint)
+        canvas.drawCircle(cx, cy, side * .35f, paint)
+        paint.color = Color.argb(62, 204, 175, 111)
+        canvas.drawCircle(cx, cy, side * .045f, paint)
+        canvas.drawCircle(cx, cy, side * .060f, paint)
         paint.strokeWidth = dp(3)
         paint.strokeCap = Paint.Cap.ROUND
         paint.strokeJoin = Paint.Join.ROUND

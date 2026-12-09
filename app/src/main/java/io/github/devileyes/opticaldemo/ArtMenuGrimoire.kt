@@ -287,28 +287,59 @@ class GrimoireView(context: Context, private val menuArtwork: () -> Bitmap,
     }
 }
 
-/** Decorative artwork only; it has no touch or device control. */
-fun ornamentalHud(context: Context, selectedBounds: () -> RectF? = { null }): ImageView =
-    object : ImageView(context) {
+/** PK-032: independent artwork drawn from the existing button bounds. */
+fun ornamentalHud(context: Context, medallionBounds: (Int) -> RectF?,
+                  selectedBounds: () -> RectF? = { null }): View =
+    object : View(context) {
+        private val names = listOf("death.png", "light.png", "darkness.png", "life.png")
+        private val labels = listOf("Смерть", "Свет", "Тьма", "Жизнь")
         private val halo = requireNotNull(BitmapFactory.decodeResource(resources, R.drawable.principle_active_halo))
-        private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(215, 204, 175, 111)
+            textAlign = Paint.Align.CENTER
+        }
+        private val medallions = mutableMapOf<String, Bitmap>().apply {
+            context.assets.open("art09/hud/minimal_principles.zip").use { raw ->
+                java.util.zip.ZipInputStream(raw).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        if (entry.name in names) {
+                            val bytes = zip.readBytes()
+                            val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                            require(bitmap.width == 160 && bitmap.height == 160 && bitmap.hasAlpha())
+                            put(entry.name, bitmap)
+                        }
+                        zip.closeEntry()
+                    }
+                }
+            }
+            require(keys == names.toSet())
+        }
+        init {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            isClickable = false
+            isFocusable = false
+        }
         override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            // Preserve the established glow size, z-order and shared center.
             selectedBounds()?.let { bounds ->
-                // 07 QC: layer diameter 1.6x medallion width; shared center.
                 val radius = bounds.width() * .8f
                 val x = bounds.centerX()
                 val y = bounds.centerY()
-                canvas.drawBitmap(halo, null, RectF(x - radius, y - radius, x + radius, y + radius), haloPaint)
+                canvas.drawBitmap(halo, null, RectF(x - radius, y - radius, x + radius, y + radius), bitmapPaint)
             }
-            super.onDraw(canvas) // original medallions and frame remain above the glow
+            names.forEachIndexed { index, name ->
+                val bounds = medallionBounds(index) ?: return@forEachIndexed
+                val x = bounds.centerX()
+                val y = bounds.centerY()
+                // Preview art is 160px; the original 240px-wide hit region is unchanged.
+                val radius = min(bounds.width(), bounds.height()) / 3f
+                canvas.drawBitmap(medallions.getValue(name), null,
+                    RectF(x-radius, y-radius, x+radius, y+radius), bitmapPaint)
+                labelPaint.textSize = radius * .25f
+                canvas.drawText(labels[index], x, y + radius + labelPaint.textSize * 1.15f, labelPaint)
+            }
         }
-    }.apply {
-    val source=context.art("hud/ornamental_frame.png")
-    // Verified alpha bounding box from the 09 candidate; no dynamic elements are baked in.
-    val cropped=Bitmap.createBitmap(source,19,311,904,885)
-    setImageBitmap(cropped)
-    scaleType=ImageView.ScaleType.FIT_CENTER
-    importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    isClickable=false
-    isFocusable=false
-}
+    }
