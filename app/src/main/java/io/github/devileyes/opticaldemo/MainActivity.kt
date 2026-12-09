@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
         session.resume()
         sessionAnchorMs = now
         resourceTint.resumeEffects(now)
+        centralVfx.resumePlayback(now)
         rysminogScene.renderScene(session.scene)
         handler.post(regenTick)
     }
@@ -129,6 +130,7 @@ class MainActivity : ComponentActivity() {
                     }
                     rysminogScene.renderScene(session.scene)
                 }
+                centralVfx.finishAttempt(spell != null, now)
                 draft.clear()
                 seal.clearTrace()
                 updateCastRing()
@@ -146,6 +148,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var seal: SealHud
     private lateinit var castRing: CastRingView
     private lateinit var resourceTint: ResourceTintView
+    private lateinit var centralVfx: CentralVfxView
     private lateinit var formula: TextView
     private lateinit var cameraStatus: TextView
     private lateinit var cameraButton: Button
@@ -344,6 +347,7 @@ class MainActivity : ComponentActivity() {
         handler.removeCallbacks(tick)
         seal.endStroke()
         resourceTint.pauseEffects(now)
+        centralVfx.pausePlayback(now)
         updateCastRing()
     }
 
@@ -383,6 +387,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginCast(principle: Principle, now: Long) {
+        centralVfx.beginAttempt()
         seal.clearTrace()
         draft.choose(principle)
         clock.clear()
@@ -516,6 +521,8 @@ class MainActivity : ComponentActivity() {
         val sealLayers = FrameLayout(this)
         rysminogScene = RysminogSceneView(this)
         sealLayers.addView(rysminogScene, FrameLayout.LayoutParams(-1, -1))
+        centralVfx = CentralVfxView(this)
+        sealLayers.addView(centralVfx, FrameLayout.LayoutParams(-1, -1))
         castRing = CastRingView(this)
         val ornament = ornamentalHud(this) { seal.selectedMedallionBounds() }
         val personalHalo = PersonalHaloView(this, { draft.principle }, { seal.selectedMedallionBounds() })
