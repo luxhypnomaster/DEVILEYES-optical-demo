@@ -5,11 +5,12 @@ package io.github.devileyes.opticaldemo
  * Timing is a REVIEW montage independent of the existing five-second input clock.
  */
 class CentralVfxTimeline {
-    enum class Art { CORE, MEDIUM, SPHERE, POINT }
+    enum class Art { CORE, MEDIUM, SPHERE, POINT, BLOOM, RINGS_B, RINGS_A, FADE_RINGS }
     data class Layer(val art: Art, val scale: Float, val alpha: Float)
     private data class Key(val ms: Long, val layer: Layer)
     companion object {
-        const val DURATION_MS = 1900L
+        const val DURATION_MS = 3000L
+        const val MAX_SCALE = 1.50f
         private val keys = listOf(
             Key(0L, Layer(Art.CORE, .65f, 0f)),
             Key(180L, Layer(Art.CORE, 1f, 1f)),
@@ -19,7 +20,13 @@ class CentralVfxTimeline {
             Key(1320L, Layer(Art.MEDIUM, .8f, 1f)),
             Key(1510L, Layer(Art.CORE, .5f, 1f)),
             Key(1600L, Layer(Art.POINT, .36f, .9f)),
-            Key(DURATION_MS, Layer(Art.POINT, .6f, 0f))
+            // The broad final is a single smooth decorative dissolve.
+            // REVIEW timing, not a change to the input clock.
+            Key(1900L, Layer(Art.BLOOM, 1.15f, .72f)),
+            Key(2200L, Layer(Art.RINGS_B, 1.27f, .72f)),
+            Key(2500L, Layer(Art.RINGS_A, 1.42f, .66f)),
+            Key(2750L, Layer(Art.FADE_RINGS, MAX_SCALE, .48f)),
+            Key(DURATION_MS, Layer(Art.FADE_RINGS, MAX_SCALE, 0f))
         )
     }
 

@@ -25,13 +25,17 @@ class CentralVfxTimelineTest {
             850L to CentralVfxTimeline.Art.SPHERE,
             1320L to CentralVfxTimeline.Art.MEDIUM,
             1510L to CentralVfxTimeline.Art.CORE,
-            1600L to CentralVfxTimeline.Art.POINT
+            1600L to CentralVfxTimeline.Art.POINT,
+            1900L to CentralVfxTimeline.Art.BLOOM,
+            2200L to CentralVfxTimeline.Art.RINGS_B,
+            2500L to CentralVfxTimeline.Art.RINGS_A,
+            2750L to CentralVfxTimeline.Art.FADE_RINGS
         )
         expected.forEach { (elapsed, art) ->
             assertEquals(art, vfx.sample(5000 + elapsed).maxByOrNull { it.alpha }?.art)
         }
-        assertFalse(vfx.sample(6899).isEmpty())
-        assertTrue(vfx.sample(6900).isEmpty())
+        assertFalse(vfx.sample(7999).isEmpty())
+        assertTrue(vfx.sample(8000).isEmpty())
         assertTrue(vfx.sample(9000).isEmpty())
     }
 
@@ -44,7 +48,7 @@ class CentralVfxTimelineTest {
         assertTrue(vfx.sample(10000).isEmpty())
         vfx.resume(10000)
         assertEquals(before, vfx.sample(10000))
-        assertTrue(vfx.sample(11420).isEmpty())
+        assertTrue(vfx.sample(12520).isEmpty())
     }
 
     @Test fun newAttemptAndFailureClearPreviousVisual() {
@@ -68,7 +72,19 @@ class CentralVfxTimelineTest {
         val before = vfx.sample(5850)
         vfx.finishAttempt(true, 5850)
         assertEquals(before, vfx.sample(5850))
-        assertTrue(vfx.sample(6900).isEmpty())
+        assertTrue(vfx.sample(8000).isEmpty())
+    }
+
+    @Test fun wideFinalIsFiniteAndClearsOnNewAttempt() {
+        val vfx = CentralVfxTimeline()
+        vfx.beginAttempt()
+        vfx.finishAttempt(true, 0)
+        val broad = vfx.sample(2500).single { it.alpha > 0f }
+        assertEquals(CentralVfxTimeline.Art.RINGS_A, broad.art)
+        assertTrue(broad.scale > 1f)
+        assertTrue(vfx.sample(2999).maxOf { it.alpha } < .01f)
+        vfx.beginAttempt()
+        assertTrue(vfx.sample(3000).isEmpty())
     }
 
     @Test fun allInterpolatedLayersHaveValidBounds() {
@@ -78,7 +94,7 @@ class CentralVfxTimelineTest {
         for (now in 0L until CentralVfxTimeline.DURATION_MS) {
             val layers = vfx.sample(now)
             assertTrue(layers.size in 1..2)
-            assertTrue(layers.all { it.scale in 0f..1f && it.alpha in 0f..1f })
+            assertTrue(layers.all { it.scale in 0f..CentralVfxTimeline.MAX_SCALE && it.alpha in 0f..1f })
         }
     }
 }

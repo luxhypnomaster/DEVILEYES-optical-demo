@@ -19,7 +19,11 @@ class CentralVfxView(context: Context) : View(context) {
         CentralVfxTimeline.Art.CORE to R.drawable.sphere_ref_43,
         CentralVfxTimeline.Art.MEDIUM to R.drawable.sphere_ref_37,
         CentralVfxTimeline.Art.SPHERE to R.drawable.sphere_ref_36,
-        CentralVfxTimeline.Art.POINT to R.drawable.sphere_ref_35
+        CentralVfxTimeline.Art.POINT to R.drawable.sphere_ref_35,
+        CentralVfxTimeline.Art.BLOOM to R.drawable.vfx_ref_32,
+        CentralVfxTimeline.Art.RINGS_B to R.drawable.vfx_ref_42,
+        CentralVfxTimeline.Art.RINGS_A to R.drawable.vfx_ref_30,
+        CentralVfxTimeline.Art.FADE_RINGS to R.drawable.vfx_ref_19
     ).mapValues { (_, id) -> BitmapFactory.decodeResource(resources, id) }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bounds = RectF()
@@ -55,6 +59,7 @@ class CentralVfxView(context: Context) : View(context) {
         val layers = timeline.sample(SystemClock.elapsedRealtime())
         if (layers.isEmpty()) return
         // Same centre and inner-circle diameter as the existing SealHud.
+        // Broad artwork stays within the square screen composition.
         val diameter = min(width, height) * .58f
         val cx = width / 2f
         val cy = height / 2f
