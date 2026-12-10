@@ -101,9 +101,13 @@ class VirtualSession {
     fun pause() { paused = true }
     fun resume() { if (!playerDefeated) paused = false }
 
+    /** Collection eligibility belongs to the fictional resource model, not the cast clock. */
+    val canAbsorb: Boolean
+        get() = !paused && !playerDefeated && scene.phase == ScenePhase.ESSENCE_IDLE
+
     /** Single-use collection by the on-screen center tap, never a camera event. */
     fun tryAbsorb(): Boolean {
-        if (paused || playerDefeated || scene.phase != ScenePhase.ESSENCE_IDLE) return false
+        if (!canAbsorb) return false
         val mana = world.player.manaHalf
         // Preserve the existing review award until 01GI resolves how volume maps to mana.
         setPlayerMana(mana.withCurrent(mana.current + 10))

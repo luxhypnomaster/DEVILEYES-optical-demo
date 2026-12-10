@@ -573,11 +573,11 @@ class MainActivity : ComponentActivity() {
             accepted
         })
         seal.canCenterTap = {
-            gameVisible && foreground && !clock.active && session.scene.phase == ScenePhase.ESSENCE_IDLE
+            gameVisible && foreground && session.canAbsorb
         }
         seal.onCenterTap = {
             advanceSession(SystemClock.elapsedRealtime())
-            val absorbed = session.tryAbsorb()
+            val absorbed = gameVisible && foreground && session.tryAbsorb()
             if (absorbed) {
                 acknowledge(InterfaceEvent.COLLECTION)
                 renderSceneArtwork()

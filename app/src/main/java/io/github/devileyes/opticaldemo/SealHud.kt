@@ -14,6 +14,7 @@ import io.github.devileyes.opticaldemo.game.Element
 import io.github.devileyes.opticaldemo.game.FormulaPreview
 import io.github.devileyes.opticaldemo.game.VisitRings
 import io.github.devileyes.opticaldemo.game.ScreenVisitGate
+import io.github.devileyes.opticaldemo.game.CollectionTouch
 import io.github.devileyes.opticaldemo.game.Principle
 import kotlin.math.cos
 import kotlin.math.sin
@@ -46,7 +47,7 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     var onPrincipleVisualChanged: (() -> Unit)? = null
     var onCenterTap: (() -> Boolean)? = null
     var canCenterTap: (() -> Boolean)? = null
-    private var centerTap = false
+    private val collectionTouch = CollectionTouch()
     private var centerStartX = 0f
     private var centerStartY = 0f
     private fun inCenter(x: Float, y: Float): Boolean = side > 0f &&
@@ -153,7 +154,7 @@ class SealHud(context: Context, private val draft: FormulaPreview,
         invalidate()
     }
     fun endStroke() {
-        centerTap = false
+        collectionTouch.clear()
         pointer = -1
         visitGate.endStroke()
         last = null
@@ -198,46 +199,54 @@ class SealHud(context: Context, private val draft: FormulaPreview,
             sample(prev.x + (x - prev.x) * f, prev.y + (y - prev.y) * f)
         }
     }
+    private fun routeSample(x: Float, y: Float) {
+        val wasTap = collectionTouch.route == CollectionTouch.Route.TAP
+        val moved = wasTap &&
+            hypot((x - centerStartX).toDouble(), (y - centerStartY).toDouble()) >
+                android.view.ViewConfiguration.get(context).scaledTouchSlop
+        if (collectionTouch.move(moved, draft.active) == CollectionTouch.Route.DRAW) {
+            // A center-start drag is still a normal formula stroke, not collection.
+            if (wasTap) sample(centerStartX, centerStartY)
+            moveToSample(x, y)
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (!draft.active) {
-                    if (canCenterTap?.invoke() != true || !inCenter(event.x, event.y)) return false
-                    centerTap = true
-                    centerStartX = event.x
-                    centerStartY = event.y
-                    return true
-                }
+                val route = collectionTouch.begin(
+                    canCenterTap?.invoke() == true && inCenter(event.x, event.y), draft.active)
+                if (route == CollectionTouch.Route.IGNORE) return false
                 pointer = event.getPointerId(0)
                 parent?.requestDisallowInterceptTouchEvent(true)
-                sample(event.x, event.y)
+                if (route == CollectionTouch.Route.TAP) {
+                    centerStartX = event.x
+                    centerStartY = event.y
+                } else sample(event.x, event.y)
             }
             MotionEvent.ACTION_MOVE -> {
-                if (centerTap) {
-                    if (hypot((event.x - centerStartX).toDouble(), (event.y - centerStartY).toDouble()) >
-                        android.view.ViewConfiguration.get(context).scaledTouchSlop) centerTap = false
-                    return true
-                }
                 val index = event.findPointerIndex(pointer)
                 if (index >= 0) {
                     for (i in 0 until event.historySize)
-                        moveToSample(event.getHistoricalX(index, i), event.getHistoricalY(index, i))
-                    moveToSample(event.getX(index), event.getY(index))
+                        routeSample(event.getHistoricalX(index, i), event.getHistoricalY(index, i))
+                    routeSample(event.getX(index), event.getY(index))
                 }
             }
             MotionEvent.ACTION_UP -> {
-                if (centerTap) {
-                    val valid = inCenter(event.x, event.y) && canCenterTap?.invoke() == true
-                    centerTap = false
-                    if (valid && onCenterTap?.invoke() == true) performClick()
-                    return true
-                }
                 if (pointer >= 0) {
-                    moveToSample(event.x, event.y)
-                    last?.let { ink?.lineTo(it.x, it.y) }
-                    performClick()
+                    routeSample(event.x, event.y)
+                    if (collectionTouch.route == CollectionTouch.Route.TAP) {
+                        val valid = inCenter(event.x, event.y) && canCenterTap?.invoke() == true
+                        if (valid && onCenterTap?.invoke() == true) performClick()
+                    } else if (collectionTouch.route == CollectionTouch.Route.DRAW) {
+                        last?.let { ink?.lineTo(it.x, it.y) }
+                        performClick()
+                    }
                 }
                 endStroke()
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (collectionTouch.route == CollectionTouch.Route.TAP) endStroke()
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 if (event.getPointerId(event.actionIndex) == pointer) endStroke()
