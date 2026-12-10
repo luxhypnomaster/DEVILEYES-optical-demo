@@ -1,0 +1,53 @@
+{
+  "version": "0.1",
+  "status": "REVIEW",
+  "source_archive": "DEVILEYES_07_Animation_Audit_v0.1_REVIEW.zip",
+  "source_archive_sha256": "5ac2d1bfc44ed411fe6ac1908bb5fa80f4759045c8a0d8a7058900e5ff0959b7",
+  "source": "reference_only/hud_chroma.png",
+  "source_sha256": "fb1fe18a70f4e2c6c7def10758d2a6e6fe8ec6eeeb78b2b550b47144ee3dce4e",
+  "logical_canvas_px": [
+    941,
+    1672
+  ],
+  "alpha": "straight",
+  "assets": [
+    {
+      "path": "android_candidate/hud/ornamental_frame.png",
+      "sha256": "12a988b282f8d6e6a47f693d4d14b395828919949aa761c24c1b2f8b3763685d",
+      "size_px": [
+        941,
+        1672
+      ],
+      "mode": "RGBA",
+      "nonzero_alpha_pixels": 302921
+    },
+    {
+      "path": "android_candidate/hud/bottom_navigation_skin.png",
+      "sha256": "c7e5dd576bd0fbda622f3a749f1f111577c92c68eef538868c1ca10cd58f1bce",
+      "size_px": [
+        941,
+        1672
+      ],
+      "mode": "RGBA",
+      "nonzero_alpha_pixels": 55404
+    }
+  ],
+  "excluded": [
+    "top status and virtual entity panel",
+    "all baked HP/mana/cast values and bars",
+    "central pentagram, connecting lines, elemental glyphs and cast effects"
+  ],
+  "runtime_constraints": [
+    "Decorative only; no spatial tracking or analysis of camera content.",
+    "No interaction regions or game rules are defined by these images.",
+    "Programmatic HP, mana, shield and single cast timer; timer location OPEN.",
+    "Principle selection highlight separate; baked medallion art is static and needs visual approval.",
+    "Bottom nav icon artwork only; actions and enabled states require 04/01GI confirmation."
+  ],
+  "qc_open": [
+    "Approximate chroma removal and ellipse aperture; visual edge clipping or green fringes possible.",
+    "Tree artwork may lose green highlights; compare original with 07.",
+    "Do not treat as final approved HUD; compare REF-001 v0.3/v0.4 and test on device.",
+    "Source layouts have unapproved example values; excluded."
+  ]
+}

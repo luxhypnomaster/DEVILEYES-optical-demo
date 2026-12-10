@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""PR-only UI smoke check, exclusively on a fresh isolated Android emulator."""
+import pathlib
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+PACKAGE = "io.github.devileyes.opticaldemo"
+ACTIVITY = PACKAGE + "/.MainActivity"
+PAGES = ("Искусство магии", "Свет", "Жизнь", "Тьма", "Смерть")
+PREVIOUS = "Предыдущая страница"
+NEXT = "Следующая страница"
+MENU = "В главное меню"
+BOOK = "Книга заклинаний"
+HAPTICS = "Вибрация интерфейса"
+SCREEN = "Экранный световой эффект"
+
+def main():
+    if len(sys.argv) != 3:
+        raise SystemExit("usage: check_grimoire_ui.py APK OUTPUT_DIR")
+    apk, output = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+    output.mkdir(parents=True, exist_ok=True)
+    devices = subprocess.check_output(["adb", "devices"], text=True).splitlines()[1:]
+    ready = [line.split()[0] for line in devices if line.split()[1:] == ["device"]]
+    if len(ready) != 1 or not ready[0].startswith("emulator-"):
+        raise SystemExit("Refusing to run outside a single isolated emulator")
+    serial = ready[0]
+
+    def adb(*args, binary=False):
+        result = subprocess.check_output(["adb", "-s", serial, *args], timeout=45)
+        return result if binary else result.decode("utf-8", errors="replace")
+
+    if adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
+        raise SystemExit("Not a virtual Android device")
+    if "package:" + PACKAGE in adb("shell", "pm", "list", "packages", PACKAGE).splitlines():
+        raise SystemExit("Existing app detected; refuse to touch its data")
+
+    def capture_failure():
+        # Persist evidence even if the first expected label is absent.
+        for filename, args in (
+            ("failure.png", ("exec-out", "screencap", "-p")),
+            ("failure-window.txt", ("shell", "dumpsys", "window")),
+            ("failure-activity.txt", ("shell", "dumpsys", "activity", "activities")),
+            ("failure-crash.txt", ("logcat", "-d", "-b", "crash")),
+        ):
+            try:
+                (output / filename).write_bytes(adb(*args, binary=True))
+            except (subprocess.SubprocessError, OSError) as exc:
+                (output / (filename + ".error.txt")).write_text(str(exc), encoding="utf-8")
+
+    def snapshot(label=None, expected=None):
+        last = ""
+        for _ in range(10):
+            try:
+                adb("shell", "uiautomator", "dump", "/sdcard/devileyes-smoke.xml")
+                raw = adb("exec-out", "cat", "/sdcard/devileyes-smoke.xml", binary=True)
+                (output / "last-hierarchy.xml").write_bytes(raw)
+                root = ET.fromstring(raw)
+                if expected and not find_all(root, expected):
+                    labels = [(n.get("package"), n.get("text"), n.get("content-desc"))
+                              for n in root.iter("node") if n.get("text") or n.get("content-desc")]
+                    raise ValueError("Missing expected label: " + expected + "; actual labels: " + repr(labels))
+                if label:
+                    (output / (label + ".xml")).write_bytes(raw)
+                    (output / (label + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+                return root
+            except (subprocess.SubprocessError, ET.ParseError, ValueError) as e:
+                last = str(e)
+                time.sleep(1)
+        capture_failure()
+        raise AssertionError(last)
+
+    def find_all(root, label):
+        def normalized(value):
+            return " ".join((value or "").split())
+        return [n for n in root.iter("node")
+                if n.get("package") == PACKAGE and normalized(label) in
+                (normalized(n.get("text")), normalized(n.get("content-desc")))]
+
+    def node(root, label):
+        matches = find_all(root, label)
+        assert matches, "Missing " + label
+        return matches[0]
+
+    def bounds(n):
+        nums = list(map(int, re.findall(r"\d+", n.attrib["bounds"])))
+        assert len(nums) == 4 and nums[2] > nums[0] and nums[3] > nums[1], n.attrib
+        return nums
+
+    def tap(root, label):
+        n = node(root, label)
+        assert n.attrib.get("enabled") == "true", "Disabled: " + label
+        x1, y1, x2, y2 = bounds(n)
+        adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+        time.sleep(0.35)
+
+    def swipe(root, index, direction):
+        x1, y1, x2, y2 = bounds(node(root, title(index)))
+        w, h = x2-x1, y2-y1
+        left, right = x1+w//5, x2-w//5
+        middle = (y1+y2)//2
+        if direction == "left":
+            start, end = (right, middle), (left, middle)
+        elif direction == "right":
+            start, end = (left, middle), (right, middle)
+        else:
+            start, end = ((x1+x2)//2, y1+h//5), ((x1+x2)//2, y2-h//5)
+        adb("shell", "input", "swipe", str(start[0]), str(start[1]), str(end[0]), str(end[1]), "350")
+        time.sleep(0.35)
+
+    def assert_direction(root, label, enabled):
+        matches = find_all(root, label)
+        if enabled:
+            assert matches and any(n.attrib.get("enabled") == "true" for n in matches), label
+        else:
+            assert not any(n.attrib.get("enabled") == "true" for n in matches), label
+
+    def title(index):
+        return f"{PAGES[index]}, {index+1} из 5"
+
+    def check_page(index):
+        root = snapshot(f"page-{index+1}", title(index))
+        picture = node(root, title(index))
+        assert picture.attrib.get("class") == "android.widget.ImageView", picture.attrib
+        picture_bounds = bounds(picture)
+        assert_direction(root, PREVIOUS, index > 0)
+        assert_direction(root, NEXT, index < 4)
+        for label in (PREVIOUS, MENU, NEXT):
+            for control in find_all(root, label):
+                assert bounds(control)[1] >= picture_bounds[3], "Control overlays page: " + label
+        assert node(root, MENU).attrib.get("enabled") == "true"
+        return root
+
+    def settings():
+        root = snapshot(expected="Настройки")
+        tap(root, "Настройки")
+        return snapshot(expected=HAPTICS)
+
+    def checked(root, label):
+        v = node(root, label).attrib.get("checked")
+        assert v in ("true", "false"), label
+        return v == "true"
+
+    def launch():
+        result = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+        (output / "launch.txt").write_text(result, encoding="utf-8")
+        print(result, flush=True)
+        if "Status: ok" not in result or "Error:" in result:
+            capture_failure()
+            raise AssertionError("Activity did not start: " + result)
+
+    install = adb("install", str(apk)).strip()
+    (output / "install.txt").write_text(install, encoding="utf-8")
+    print(install, flush=True)
+    assert install.endswith("Success"), install
+    launch()
+    root = snapshot("main-menu", BOOK)
+    tap(root, BOOK)
+    for i in range(5):
+        root = check_page(i)
+        if i < 4:
+            tap(root, NEXT)
+    for i in range(4, 0, -1):
+        tap(root, PREVIOUS)
+        root = snapshot(expected=title(i-1))
+    # The same page area supports swipes, without changing button behavior.
+    swipe(root, 0, "right")
+    root = snapshot(expected=title(0))
+    swipe(root, 0, "vertical")
+    root = snapshot(expected=title(0))
+    tap(root, title(0))
+    root = snapshot(expected=title(0))
+    for i in range(4):
+        swipe(root, i, "left")
+        root = snapshot(f"swipe-next-{i+2}", title(i+1))
+    swipe(root, 4, "left")
+    root = snapshot(expected=title(4))
+    for i in range(4, 0, -1):
+        swipe(root, i, "right")
+        root = snapshot(f"swipe-previous-{i}", title(i-1))
+    tap(root, MENU)
+    root = snapshot(expected=BOOK)
+    tap(root, BOOK)
+    root = snapshot(expected=title(0))
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    snapshot(expected=BOOK)
+
+    root = settings()
+    h, s = checked(root, HAPTICS), checked(root, SCREEN)
+    tap(root, HAPTICS)
+    root = snapshot("settings-haptics", HAPTICS)
+    assert checked(root, HAPTICS) != h and checked(root, SCREEN) == s
+    tap(root, SCREEN)
+    root = snapshot("settings-both", SCREEN)
+    assert checked(root, HAPTICS) != h and checked(root, SCREEN) != s
+    adb("shell", "am", "force-stop", PACKAGE)
+    launch()
+    root = settings()
+    assert checked(root, HAPTICS) != h and checked(root, SCREEN) != s
+    # Restore the diagnostic emulator's preferences without touching real devices.
+    tap(root, HAPTICS)
+    root = snapshot(expected=SCREEN)
+    tap(root, SCREEN)
+    root = snapshot("settings-restored", HAPTICS)
+    assert checked(root, HAPTICS) == h and checked(root, SCREEN) == s
+    message = "PASS: five original image views, ordered non-cyclic navigation, no overlapping controls, both returns to menu, independent persistent UI preferences; swipes both ways, no wrap, tap/vertical gesture unchanged."
+    print(message)
+    (output / "result.txt").write_text(message + "\n", encoding="utf-8")
+
+if __name__ == "__main__":
+    main()
