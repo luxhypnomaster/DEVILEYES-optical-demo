@@ -46,10 +46,28 @@ import io.github.devileyes.opticaldemo.game.ResourceCues
 import io.github.devileyes.opticaldemo.game.ResourceCue
 import io.github.devileyes.opticaldemo.game.SpellId
 import io.github.devileyes.opticaldemo.game.Principle
+import io.github.devileyes.opticaldemo.game.CharacterProfile
 
 class MainActivity : ComponentActivity() {
     private var session = VirtualSession()
+    private val characterStore by lazy { CharacterProfileStore(this) }
+    private var profileReadable = true
+    private var profileSaved = true
     private val world get() = session.world
+
+    private fun saveProfile(profile: CharacterProfile) {
+        if (!profileReadable) return
+        val wasSaved = profileSaved
+        profileSaved = runCatching { characterStore.save(profile) }.getOrDefault(false)
+        if (!profileSaved && wasSaved)
+            android.widget.Toast.makeText(this, "Не удалось сохранить профиль", android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private fun profileMessage(): String? = when {
+        !profileReadable -> "Профиль не прочитан. Исходные данные сохранены; запись заблокирована."
+        !profileSaved -> "Профиль не сохранён. Повтор записи при уходе в фон."
+        else -> null
+    }
     private val castMana = CastManaLedger()
     private val draft = FormulaPreview()
     private val clock = PuzzleClock()
@@ -218,7 +236,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val profile = runCatching { characterStore.load() }.getOrElse {
+            profileReadable = false
+            profileSaved = false
+            CharacterProfile()
+        }
+        session = VirtualSession(profile, ::saveProfile)
         buildScreen()
+        if (!profileReadable)
+            android.widget.Toast.makeText(this, "Не удалось прочитать профиль", android.widget.Toast.LENGTH_LONG).show()
         renderGame()
         renderDeviceControls()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -250,6 +276,7 @@ class MainActivity : ComponentActivity() {
         releasePreview()
         cameraStatus.setText(R.string.game_camera_off)
         renderDeviceControls()
+        if (profileReadable && !profileSaved) saveProfile(session.profile)
         super.onPause()
     }
 
@@ -420,7 +447,9 @@ class MainActivity : ComponentActivity() {
     private fun enterGame() {
         if (!sessionStarted) {
             feedbackEpoch++
-            session = VirtualSession()
+            val nextProfile = session.profile.newSession()
+            saveProfile(nextProfile)
+            session = VirtualSession(nextProfile, ::saveProfile)
             clock.clear()
             castMana.settle(world.player.manaHalf, true)
             draft.clear()
@@ -432,6 +461,8 @@ class MainActivity : ComponentActivity() {
         sessionStarted = true
         gameVisible = true
         menuLayout.visibility = View.GONE
+        infoSection.removeAllViews()
+        infoSection.visibility = View.GONE
         gameLayout.visibility = View.VISIBLE
         if (foreground) rysminogScene.resumePlayback()
         startManaRegen()
@@ -751,11 +782,22 @@ class MainActivity : ComponentActivity() {
         grimoire.visibility = View.GONE
         infoSection.removeAllViews()
         infoSection.visibility = View.VISIBLE
-        val player = world.player
+        if (id == "character") {
+            infoSection.setPadding(0, 0, 0, 0)
+            val page = CharacterDevelopmentView(
+                this, { session.profile },
+                { if (sessionStarted) world.player else session.profile.initialResources() },
+                { profileReadable && profileSaved },
+                ::profileMessage,
+                { direction -> !gameVisible && profileReadable && profileSaved && session.allocate(direction) },
+                ::showMenu, ::enterGame, pentagramArtwork()
+            )
+            infoSection.addView(page, LinearLayout.LayoutParams(-1, -1))
+            return
+        }
+        infoSection.setPadding(dp(24), dp(24), dp(24), dp(24))
         val creature = world.selected?.resources
         val message = when(id) {
-            "character" -> "Персонаж\n"+getString(R.string.game_resources,player.health.current,
-                player.health.maximum,player.manaHalf.current/2,player.manaHalf.maximum/2,player.shield.current)
             "bestiary" -> "Бестиарий\nРысьминог — вымышленное игровое существо.\nHP: "+(creature?.health?.current ?: 20)+
                 " · Щит: "+(creature?.shield?.current ?: 10)+" · Мана: "+((creature?.manaHalf?.current ?: 200)/2)
             else -> "Настройки MVP-01"

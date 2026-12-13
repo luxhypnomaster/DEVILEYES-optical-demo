@@ -6,8 +6,13 @@ enum class ScenePhase { WAITING, SPAWN, CRAWL, EXILE_EXIT, EXILED, DEFEATED,
     WATER_SPIT, MELEE_ATTACK }
 data class SceneSnapshot(val phase: ScenePhase, val elapsedMs: Long, val distanceMilli: Int = 100000)
 
-class VirtualSession {
-    var world = GameWorld()
+class VirtualSession(
+    initialProfile: CharacterProfile = CharacterProfile(),
+    private val onProfileChanged: (CharacterProfile) -> Unit = {}
+) {
+    var profile = initialProfile
+        private set
+    var world = GameWorld(player = profile.initialResources())
         private set
     var playerEffects: List<ActiveEffectStatus> = emptyList()
         private set
@@ -68,6 +73,44 @@ class VirtualSession {
         if (old == null || old.first != phase || activeMs - old.second >= 3000L)
             actionVisual = phase to activeMs
     }
+    /** Menu-only progression is explicitly separate from the active formula. */
+    fun allocate(direction: DevelopmentDirection): Boolean {
+        val next = profile.spend(direction) ?: return false
+        if (!playerDefeated) {
+            val p = world.player
+            fun increase(pool: Pool, amount: Int) = Pool(
+                pool.current + amount, pool.maximum + amount)
+            val resources = when(direction) {
+                DevelopmentDirection.HEALTH -> p.copy(health = increase(p.health, 1))
+                DevelopmentDirection.SHIELD -> p.copy(shield = increase(p.shield, 1))
+                DevelopmentDirection.MANA -> p.copy(manaHalf = increase(p.manaHalf, 2))
+                else -> p
+            }
+            world = world.copy(player = resources)
+        }
+        profile = next
+        onProfileChanged(profile)
+        return true
+    }
+
+    private fun creditVictory() {
+        // The currently implemented fictional creature has level 1.
+        // Its future level/scaling is a separate REVIEW decision.
+        val next = profile.awardVictory(profile.sessionSerial, episode, 1)
+        if (next == profile) return
+        val leveledUp = next.level > profile.level
+        profile = next
+        if (leveledUp) {
+            val p = world.player
+            world = world.copy(player = p.copy(
+                health = p.health.withCurrent(p.health.maximum),
+                shield = p.shield.withCurrent(p.shield.maximum),
+                manaHalf = p.manaHalf.withCurrent(p.manaHalf.maximum)))
+            playerCredit = 0L
+        }
+        onProfileChanged(profile)
+    }
+
     private fun commitPlayerChange(next: Resources, phase: ScenePhase) {
         val before = world.player
         world = world.copy(player = next)
@@ -84,13 +127,13 @@ class VirtualSession {
             manaHalf = mana.withCurrent(mana.current - 14))))
         val p = world.player
         // REVIEW boundary: "shield or HP"; no extra overflow rule is added.
-        val next = if (p.shield.current > 0) damageTarget(p, 2, 0)
-            else damageTarget(p, 0, 2)
+        val next = if (p.shield.current > 0) damagePlayer(p, 2, 0)
+            else damagePlayer(p, 0, 2)
         commitPlayerChange(next, ScenePhase.WATER_SPIT)
     }
     private fun commitContact() {
         if (activityAt(world.selected) != Activity.CONTACT) return
-        commitPlayerChange(damageTarget(world.player, 0, 1), ScenePhase.MELEE_ATTACK)
+        commitPlayerChange(damagePlayer(world.player, 0, 1), ScenePhase.MELEE_ATTACK)
     }
 
     /** Volume is independent of the current pools and the unclarified absorption award. */
@@ -218,7 +261,7 @@ class VirtualSession {
             }
             require(dt > 0L)
             // Rates are half-units per second. K-001 §5: +1 mana/s to the player.
-            val playerRate = (if (casting) 0 else 2) +
+            val playerRate = (if (casting) 0L else profile.regenHalf.toLong()) +
                 (if (has(playerEffects, SpellId.FLOW)) 2 else 0) + (if (leech) 2 else 0)
             playerCredit += playerRate * dt
             val playerMana = world.player.manaHalf
@@ -294,6 +337,9 @@ class VirtualSession {
     }
     private fun damageTarget(r: Resources, shield: Int, health: Int): Resources =
         r.copy(shield = damage(r.shield, shield, 10), health = damage(r.health, health, 20))
+    private fun damagePlayer(r: Resources, shield: Int, health: Int): Resources =
+        r.copy(shield = damage(r.shield, shield, profile.shieldBase),
+            health = damage(r.health, health, profile.healthBase))
 
     /** Apply an already resolved catalog entry to the independent fictional world. */
     fun apply(id: SpellId) {
@@ -304,8 +350,8 @@ class VirtualSession {
             SpellId.FLOW -> playerEffects = renew(playerEffects, id, 30000L)
             SpellId.MIRROR -> world = world.copy(player = p.copy(shield = p.shield.withCurrent(p.shield.current + 5)))
             SpellId.HEALING -> world = world.copy(player = p.copy(health = p.health.withCurrent(p.health.current + 5)))
-            SpellId.AEGIS -> world = world.copy(player = p.copy(shield = Pool(p.shield.current, minOf(20, p.shield.maximum + 5))))
-            SpellId.HERO -> world = world.copy(player = p.copy(health = Pool(p.health.current, minOf(30, p.health.maximum + 5))))
+            SpellId.AEGIS -> world = world.copy(player = p.copy(shield = Pool(p.shield.current, minOf(profile.shieldBase.toLong() + 10L, p.shield.maximum.toLong() + 5L).toInt())))
+            SpellId.HERO -> world = world.copy(player = p.copy(health = Pool(p.health.current, minOf(profile.healthBase.toLong() + 10L, p.health.maximum.toLong() + 5L).toInt())))
             SpellId.CARRION_EATER -> playerEffects = renew(playerEffects, id, 60000L)
             SpellId.EXORCISM -> if (target != null) {
                 exileAt = activeMs
@@ -349,6 +395,7 @@ class VirtualSession {
                         defeatedAt = activeMs
                         visualEvent = null
                         resetActivity()
+                        creditVictory()
                     }
                     // Select only the presentation clip from committed fictional resource changes.
                     r.shield.current > 0 && next.shield.current == 0 -> visualEvent = ScenePhase.SHIELD_BREAK to activeMs
