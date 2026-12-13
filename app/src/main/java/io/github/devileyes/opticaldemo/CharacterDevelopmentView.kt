@@ -114,7 +114,7 @@ class CharacterDevelopmentView(
     private fun group(name: String, directions: List<DevelopmentDirection>, p: CharacterProfile, r: Resources) {
         body.addView(label(name, 16f, true).apply { setPadding(0, dp(6), 0, dp(4)) })
         for (pair in directions.chunked(2)) {
-            val row = LinearLayout(context).apply { baselineAligned = false }
+            val row = LinearLayout(context).apply { isBaselineAligned = false }
             for (direction in pair) row.addView(card(direction, p, r),
                 LayoutParams(0, -1, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
             // Wrap each row; both equal-width cards have the same height.
