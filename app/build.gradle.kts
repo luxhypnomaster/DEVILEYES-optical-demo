@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -17,6 +18,8 @@ val releaseVersion = providers.gradleProperty("devileyesReleaseVersionCode").map
 android {
     namespace = "io.github.devileyes.opticaldemo"
     compileSdk = 35
+
+    androidResources { noCompress += listOf("mp3", "wav") }
 
     defaultConfig {
         applicationId = "io.github.devileyes.opticaldemo"
@@ -69,4 +72,81 @@ val verifyOriginalGrimoire by tasks.registering {
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     dependsOn(verifyOriginalGrimoire)
+}
+
+
+// WP-AUDIO: reconstruct the exact approved archive offline. No bundled
+// generator scripts are executed or packaged. The only output is audio assets.
+val audioSourceParts = layout.projectDirectory.dir("audio-library/v0.3")
+val generatedAudioAssets = layout.buildDirectory.dir("generated/devileyesAudio/assets")
+val prepareAudioAssets by tasks.registering {
+    inputs.dir(audioSourceParts)
+    inputs.property("archiveSha256", "d5fa7ce1344aa980fa7a54e7418371409336c1f7ab2c0086cfe1c894feebb4b7")
+    outputs.dir(generatedAudioAssets)
+    doLast {
+        fun hash(input: java.io.InputStream): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            input.use {
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val count = it.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        }
+        val archive = File(temporaryDir, "audio-v0.3.zip")
+        val parts = (0 until 59).map { audioSourceParts.file("part%02d.bin".format(java.util.Locale.ROOT, it)).asFile }
+        check(parts.all { it.isFile } && parts.sumOf { it.length() } == 45672015L)
+        archive.outputStream().buffered().use { out ->
+            parts.forEach { part -> part.inputStream().use { it.copyTo(out) } }
+        }
+        try {
+            check(hash(archive.inputStream()) == "d5fa7ce1344aa980fa7a54e7418371409336c1f7ab2c0086cfe1c894feebb4b7")
+            val dest = generatedAudioAssets.get().asFile
+            dest.deleteRecursively()
+            dest.mkdirs()
+            ZipFile(archive).use { zip ->
+                val entries = zip.entries().asSequence().toList()
+                val names = entries.map { it.name }
+                check(entries.none { it.isDirectory } && names.toSet().size == names.size)
+                val sums = zip.getInputStream(zip.getEntry("SHA256SUMS.txt")).bufferedReader().useLines { lines ->
+                    lines.filter { it.isNotBlank() }.map { line ->
+                        val match = Regex("^([a-f0-9]{64})[ \\t]+\\*?(.+)$").matchEntire(line)
+                            ?: error("Invalid SHA256SUMS entry")
+                        match.groupValues[2] to match.groupValues[1]
+                    }.toList()
+                }
+                check(sums.size == 51 && sums.map { it.first }.toSet().size == sums.size)
+                check(sums.map { it.first }.toSet() == names.toSet() - "SHA256SUMS.txt")
+                for ((name, expected) in sums) {
+                    val entry = requireNotNull(zip.getEntry(name))
+                    check(hash(zip.getInputStream(entry)) == expected) { "Audio source checksum mismatch: " + name }
+                    if (name.startsWith("assets/audio/")) {
+                        val relative = name.removePrefix("assets/")
+                        check(relative.split('/').none { it.isEmpty() || it == "." || it == ".." })
+                        check(!relative.contains('\\\\'))
+                        val target = File(dest, relative)
+                        check(target.canonicalFile.toPath().startsWith(dest.canonicalFile.toPath()))
+                        target.parentFile.mkdirs()
+                        zip.getInputStream(entry).use { input -> target.outputStream().use { input.copyTo(it) } }
+                        check(hash(target.inputStream()) == expected)
+                    }
+                }
+                val packaged = names.filter { it.startsWith("assets/audio/") }
+                check(packaged.count { it.endsWith(".mp3") } == 9)
+                check(packaged.count { it.endsWith(".wav") } == 36)
+                check(packaged.size == 47 && "assets/audio/manifest.json" in packaged &&
+                    "assets/audio/audio_events.json" in packaged)
+                logger.lifecycle("Verified audio v0.3: 9 MP3, 36 WAV, 2 JSON")
+            }
+        } finally {
+            archive.delete()
+        }
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(generatedAudioAssets)
+tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.endsWith("Assets")) }.configureEach {
+    dependsOn(prepareAudioAssets)
 }
