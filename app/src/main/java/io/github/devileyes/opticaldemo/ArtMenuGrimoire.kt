@@ -287,7 +287,7 @@ class GrimoireView(context: Context, private val menuArtwork: () -> Bitmap,
     }
 }
 
-/** PK-032: independent artwork drawn from the existing button bounds. */
+/** Approved 66.10 contour artwork; existing button bounds and active halo remain unchanged. */
 fun ornamentalHud(context: Context, medallionBounds: (Int) -> RectF?,
                   selectedBounds: () -> RectF? = { null }): View =
     object : View(context) {
@@ -300,15 +300,16 @@ fun ornamentalHud(context: Context, medallionBounds: (Int) -> RectF?,
             textAlign = Paint.Align.CENTER
         }
         private val medallions = mutableMapOf<String, Bitmap>().apply {
-            context.assets.open("art09/hud/minimal_principles.zip").use { raw ->
+            context.assets.open("art09/hud/contour_principles.zip").use { raw ->
                 java.util.zip.ZipInputStream(raw).use { zip ->
                     while (true) {
                         val entry = zip.nextEntry ?: break
-                        if (entry.name in names) {
+                        val name = entry.name.removePrefix("principles/")
+                        if (entry.name == "principles/" + name && name in names) {
                             val bytes = zip.readBytes()
                             val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-                            require(bitmap.width == 160 && bitmap.height == 160 && bitmap.hasAlpha())
-                            put(entry.name, bitmap)
+                            require(bitmap.width == 192 && bitmap.height == 192 && bitmap.hasAlpha())
+                            put(name, bitmap)
                         }
                         zip.closeEntry()
                     }
@@ -334,7 +335,7 @@ fun ornamentalHud(context: Context, medallionBounds: (Int) -> RectF?,
                 val bounds = medallionBounds(index) ?: return@forEachIndexed
                 val x = bounds.centerX()
                 val y = bounds.centerY()
-                // Preview art is 160px; the original 240px-wide hit region is unchanged.
+                // Retain the previous artwork rectangle and label position, including the source transparent padding.
                 val radius = min(bounds.width(), bounds.height()) / 3f
                 canvas.drawBitmap(medallions.getValue(name), null,
                     RectF(x-radius, y-radius, x+radius, y+radius), bitmapPaint)
