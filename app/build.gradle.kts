@@ -1,3 +1,4 @@
+import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 import java.security.MessageDigest
 import java.util.zip.ZipFile
@@ -237,7 +238,7 @@ val prepareBestiaryAssets by tasks.registering {
     doLast {
         val parts = (0 until 6).map { bestiarySourceParts.file("part%02d.bin".format(Locale.ROOT, it)).asFile }
         check(parts.all { it.isFile } && parts.sumOf { it.length() } == 3205596L)
-        val bytes = java.io.ByteArrayOutputStream().apply {
+        val bytes = ByteArrayOutputStream().apply {
             parts.forEach { part -> part.inputStream().use { it.copyTo(this) } }
         }.toByteArray()
         val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
