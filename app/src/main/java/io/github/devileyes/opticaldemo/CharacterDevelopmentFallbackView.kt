@@ -140,11 +140,11 @@ internal class CharacterDevelopmentFallbackView(
                 }
                 addView(label("Ранг " + rank, 12f))
                 addView(label(details, 12f), LayoutParams(-1, -2))
-                addView(label(if (d == DevelopmentDirection.REGEN) "След. +0,5/с · 1 очко" else "След. +1 · 1 очко", 11f))
+                addView(label(d.incrementLabel + " · 1 очко", 12f, true))
                 addView(Button(context).apply {
                     text = "+"
                     isAllCaps = false
-                    contentDescription = "Повысить: " + d.label + ", 1 очко"
+                    contentDescription = "Повысить: " + d.label + ", " + d.incrementLabel + ", 1 очко"
                     isEnabled = p.points > 0 && canSpend()
                     setOnClickListener { if (onSpend(d)) refresh() }
                     minHeight = 0

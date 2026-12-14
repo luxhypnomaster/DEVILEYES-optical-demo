@@ -1,6 +1,6 @@
 package io.github.devileyes.opticaldemo.game
 
-/** Versioned, single-record encoding; malformed/future data is never silently overwritten. */
+/** Versioned single record. Old valid records migrate; malformed/future data fail closed. */
 object CharacterProfileCodec {
     fun encode(p: CharacterProfile): String = listOf(
         CharacterProfile.SCHEMA, p.level, p.xp, p.points, p.healthRank,
@@ -9,11 +9,20 @@ object CharacterProfileCodec {
 
     fun decode(encoded: String): CharacterProfile {
         val fields = encoded.split('|')
-        require(fields.size == 10 && fields[0].toInt() == CharacterProfile.SCHEMA)
-        return CharacterProfile(
-            level = fields[1].toInt(), xp = fields[2].toLong(), points = fields[3].toLong(),
-            healthRank = fields[4].toInt(), shieldRank = fields[5].toInt(),
-            manaRank = fields[6].toInt(), regenRank = fields[7].toInt(),
-            sessionSerial = fields[8].toLong(), rewardedEpisode = fields[9].toInt())
+        require(fields.size == 10)
+        val schema = fields[0].toInt()
+        require(schema == 1 || schema == CharacterProfile.SCHEMA)
+        val level = fields[1].toInt()
+        val xp = fields[2].toLong()
+        val points = fields[3].toLong()
+        val health = fields[4].toInt()
+        val shield = fields[5].toInt()
+        val mana = fields[6].toInt()
+        val regen = fields[7].toInt()
+        val serial = fields[8].toLong()
+        val rewarded = fields[9].toInt()
+        return if (schema == 1) CharacterProfileMigration.fromV1(
+            level, xp, points, health, shield, mana, regen, serial, rewarded)
+        else CharacterProfile(level, xp, points, health, shield, mana, regen, serial, rewarded)
     }
 }

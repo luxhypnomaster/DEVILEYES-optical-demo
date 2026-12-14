@@ -188,7 +188,19 @@ private class CharacterArtworkPage(
                 original.right = min(original.right, box(spec.getJSONArray("rank_box")).left - 4f)
                 addText("", original, 32f, true, alignment = Gravity.START)
             } else null
-            val plus = addButton(box(spec.getJSONArray("plus_hit_box")), "Повысить: " + d.label)
+            val hit = box(spec.getJSONArray("plus_hit_box"))
+            // Put the approved short increment in the strip above the
+            // existing plus image, within its reserved hit area. No new
+            // touch target, no changes to source images or row positions.
+            d.incrementLabel?.let { increment ->
+                require(spec.getString("value_increment") == increment)
+                val icon = box(spec.getJSONArray("plus_box"))
+                addText(increment, RectF(hit.left + 5f, hit.top + 1f,
+                    hit.right - 5f, icon.top), 23f, true).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+            }
+            val plus = addButton(hit, "Повысить: " + d.label)
             plus.setOnClickListener {
                 if (d.enabled && canSpend() && profile().points > 0L && onSpend(d)) refresh()
             }
@@ -264,7 +276,7 @@ private class CharacterArtworkPage(
             else -> "Будущее развитие. Расход очков недоступен."
         }
         val next = if (!d.enabled) "" else
-            "\nСледующий ранг: " + (if (d == DevelopmentDirection.REGEN) "+0,5/с" else "+1") + "\nЦена: 1 очко"
+            "\nСледующий ранг: " + d.incrementLabel + "\nЦена: 1 очко"
         return "Ранг " + p.rank(d) + "\n" + value + next
     }
 
@@ -290,7 +302,7 @@ private class CharacterArtworkPage(
             row.detail.contentDescription = d.label + ". " + details(d, p, r)
             row.plus.isEnabled = d.enabled && p.points > 0L && canSpend()
             row.plus.contentDescription = if (d.enabled)
-                "Повысить: " + d.label + ", 1 очко" else d.label + ": недоступно"
+                "Повысить: " + d.label + ", " + d.incrementLabel + ", 1 очко" else d.label + ": недоступно"
         }
         requestLayout()
         invalidate()

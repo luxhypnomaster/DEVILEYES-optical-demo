@@ -10,12 +10,16 @@ class CharacterProfileTest {
         assertEquals(0L, p.xp)
         assertEquals(0L, p.points)
         assertEquals(GameWorld().player, p.initialResources())
-        assertEquals(30L, CharacterProfile.threshold(1))
-        assertEquals(270L, CharacterProfile.threshold(5))
-        assertEquals(440L, CharacterProfile.threshold(6))
-        assertEquals(2340L, CharacterProfile.threshold(20))
-        assertEquals(11880L, CharacterProfile.threshold(50))
-        assertEquals(43780L, CharacterProfile.threshold(100))
+        val approved = mapOf(1 to 20L, 2 to 50L, 3 to 70L, 4 to 100L,
+            5 to 130L, 6 to 162L, 7 to 196L, 8 to 232L, 9 to 270L,
+            10 to 310L, 15 to 540L, 20 to 820L, 30 to 1530L,
+            50 to 3550L, 100 to 12100L)
+        approved.forEach { (l, expected) ->
+            assertEquals("T($l)", expected, CharacterProfile.threshold(l))
+        }
+        for (l in 5..1000) assertEquals(30L + 2L * (l - 5),
+            CharacterProfile.threshold(l) - CharacterProfile.threshold(l - 1))
+        assertTrue(CharacterProfile.threshold(Int.MAX_VALUE) > 0L)
     }
 
     @Test fun allFourteenDirectionsInReferenceOrderAndOnlyFourSpend() {
@@ -23,6 +27,8 @@ class CharacterProfileTest {
         assertEquals(listOf("Здоровье","Щит","Прана","Реген. праны","Свет","Тьма","Жизнь","Смерть",
             "Огонь","Вода","Земля","Воздух","Эфир","Кровь"), ordered.map { it.label })
         assertEquals(4, ordered.count { it.enabled })
+        assertEquals(listOf("+1", "+1", "+1", "+0,5/с"), ordered.take(4).map { it.incrementLabel })
+        assertTrue(ordered.drop(4).all { it.incrementLabel == null })
         val p = CharacterProfile(level = 3, points = 4)
         for (d in ordered.drop(4)) assertNull(p.spend(d))
         var upgraded = p
@@ -38,9 +44,9 @@ class CharacterProfileTest {
     @Test fun victoryCreditsExactlyOnceAndCarriesRemainderAcrossMultipleLevels() {
         val start = CharacterProfile().newSession()
         val p = start.awardVictory(start.sessionSerial, 1, 13)
-        // 130 XP: 30 for L2, 90 for L3, remainder 10; four points.
+        // 130 XP: 20 for L2, 50 for L3, remainder 60; four points.
         assertEquals(3, p.level)
-        assertEquals(10L, p.xp)
+        assertEquals(60L, p.xp)
         assertEquals(4L, p.points)
         assertEquals(p, p.awardVictory(p.sessionSerial, 1, 13))
         assertEquals(p, p.awardVictory(p.sessionSerial - 1, 2, 1))
@@ -48,7 +54,10 @@ class CharacterProfileTest {
         assertEquals(p.xp, next.xp)
         assertEquals(p.points, next.points)
         assertEquals(next, next.awardVictory(p.sessionSerial, 2, 1))
-        assertEquals(20L, next.awardVictory(next.sessionSerial, 1, 1).xp)
+        val nextVictory = next.awardVictory(next.sessionSerial, 1, 1)
+        assertEquals(4, nextVictory.level)
+        assertEquals(0L, nextVictory.xp)
+        assertEquals(6L, nextVictory.points)
     }
 
     @Test fun encodingRoundTripPreservesAllFieldsAndRejectsBadData() {
@@ -93,7 +102,7 @@ class CharacterProfileTest {
     }
 
     @Test fun existingVictoryEventAwardsBeforeCollectionAndRestoresOnLevelUp() {
-        val initial = CharacterProfile(xp = 20).newSession()
+        val initial = CharacterProfile(xp = 10).newSession()
         val writes = mutableListOf<CharacterProfile>()
         val s = VirtualSession(initial) { writes.add(it) }
         s.advance(7000L, false)

@@ -10,7 +10,14 @@ class CharacterProfileStore(context: Context) {
 
     fun load(): CharacterProfile {
         val encoded = preferences.getString("profile", null) ?: return CharacterProfile()
-        return CharacterProfileCodec.decode(encoded)
+        val profile = CharacterProfileCodec.decode(encoded)
+        // Persist the migrated record atomically before exposing it to game
+        // transactions. A failed write is handled by the existing read-error
+        // guard; the old record is never replaced with an empty profile.
+        if (encoded.substringBefore('|').toInt() != CharacterProfile.SCHEMA) {
+            check(save(profile)) { "Unable to persist migrated character profile" }
+        }
+        return profile
     }
 
     /** Synchronous acknowledgement; the caller exposes a failure and may retry. */

@@ -8,7 +8,13 @@ enum class DevelopmentDirection(val label: String, val enabled: Boolean) {
     LIFE("Жизнь", false), DEATH("Смерть", false),
     FIRE("Огонь", false), WATER("Вода", false),
     EARTH("Земля", false), AIR("Воздух", false),
-    AETHER("Эфир", false), BLOOD("Кровь", false)
+    AETHER("Эфир", false), BLOOD("Кровь", false);
+
+    val incrementLabel: String? get() = when (this) {
+        HEALTH, SHIELD, MANA -> "+1"
+        REGEN -> "+0,5/с"
+        else -> null
+    }
 }
 
 /** Persistent progression, independent of temporary scene state and artwork. */
@@ -33,13 +39,19 @@ data class CharacterProfile(
         require(manaRank <= (Int.MAX_VALUE - 56) / 2 && regenRank <= Int.MAX_VALUE - 6)
     }
     companion object {
-        const val SCHEMA = 1
+        const val SCHEMA = 2
         fun threshold(level: Int): Long {
             require(level >= 1)
-            val multiplier = 10L * (1L + 2L * (level - 1))
-            val count = 3L + (level - 1) / 5L
-            require(multiplier <= Long.MAX_VALUE / count)
-            return multiplier * count
+            return when (level) {
+                1 -> 20L
+                2 -> 50L
+                3 -> 70L
+                4 -> 100L
+                else -> {
+                    val n = level.toLong() - 4L
+                    100L + 30L * n + n * (n - 1L)
+                }
+            }
         }
     }
     val healthBase get() = 20 + healthRank
