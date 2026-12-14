@@ -1,5 +1,6 @@
 import java.security.MessageDigest
 import java.util.zip.ZipFile
+import java.util.Locale
 
 plugins {
     id("com.android.application")
@@ -97,7 +98,7 @@ val prepareAudioAssets by tasks.registering {
             return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
         }
         val archive = File(temporaryDir, "audio-v0.3.zip")
-        val parts = (0 until 59).map { audioSourceParts.file("part%02d.bin".format(java.util.Locale.ROOT, it)).asFile }
+        val parts = (0 until 59).map { audioSourceParts.file("part%02d.bin".format(Locale.ROOT, it)).asFile }
         check(parts.all { it.isFile } && parts.sumOf { it.length() } == 45672015L)
         archive.outputStream().buffered().use { out ->
             parts.forEach { part -> part.inputStream().use { it.copyTo(out) } }
@@ -126,7 +127,7 @@ val prepareAudioAssets by tasks.registering {
                     if (name.startsWith("assets/audio/")) {
                         val relative = name.removePrefix("assets/")
                         check(relative.split('/').none { it.isEmpty() || it == "." || it == ".." })
-                        check(!relative.contains('\\\\'))
+                        check(!relative.contains('\\'))
                         val target = File(dest, relative)
                         check(target.canonicalFile.toPath().startsWith(dest.canonicalFile.toPath()))
                         target.parentFile.mkdirs()
