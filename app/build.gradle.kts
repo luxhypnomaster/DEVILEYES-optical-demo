@@ -1,3 +1,4 @@
+import javax.imageio.ImageIO
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 import java.util.Locale
@@ -150,4 +151,76 @@ val prepareAudioAssets by tasks.registering {
 android.sourceSets.getByName("main").assets.srcDir(generatedAudioAssets)
 tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.endsWith("Assets")) }.configureEach {
     dependsOn(prepareAudioAssets)
+}
+
+
+// WP-04 Water4560 v0.2: preserve the entire verified source archive in
+// versioned parts; only the 30 original RGBA frames are packaged into APK assets.
+val waterSourceParts = layout.projectDirectory.dir("water-library/v0.2")
+val generatedWaterAssets = layout.buildDirectory.dir("generated/devileyesWater4560/assets")
+val prepareWater4560Assets by tasks.registering {
+    inputs.dir(waterSourceParts)
+    inputs.property("archiveSha256", "20b73edafb96d2440cc45a7322710f9f1712f53b320cf778d2e46eef13c2bef3")
+    outputs.dir(generatedWaterAssets)
+    doLast {
+        fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
+            .digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+        val archive = File(temporaryDir, "water-v0.2.zip")
+        val parts = (0 until 8).map { waterSourceParts.file("part%02d.bin".format(Locale.ROOT, it)).asFile }
+        check(parts.all { it.isFile } && parts.sumOf { it.length() } == 4285652L)
+        archive.outputStream().buffered().use { out ->
+            parts.forEach { part -> part.inputStream().use { it.copyTo(out) } }
+        }
+        try {
+            check(hash(archive.readBytes()) == "20b73edafb96d2440cc45a7322710f9f1712f53b320cf778d2e46eef13c2bef3")
+            val dest = generatedWaterAssets.get().asFile
+            dest.deleteRecursively()
+            val out = File(dest, "wp04/water4560/v02")
+            out.mkdirs()
+            ZipFile(archive).use { zip ->
+                val entries = zip.entries().asSequence().toList()
+                val names = entries.map { it.name }
+                check(entries.none { it.isDirectory } && names.toSet().size == names.size)
+                val sums = zip.getInputStream(requireNotNull(zip.getEntry("SHA256SUMS.txt")))
+                    .bufferedReader().useLines { lines ->
+                        lines.filter { it.isNotBlank() }.map { line ->
+                            val match = Regex("^([a-f0-9]{64})[ \\t]+\\*?(.+)$").matchEntire(line)
+                                ?: error("Invalid Water4560 SHA256SUMS entry")
+                            match.groupValues[2] to match.groupValues[1]
+                        }.toList()
+                    }
+                check(sums.size == 41 && sums.map { it.first }.toSet().size == sums.size)
+                check(sums.map { it.first }.toSet() == names.toSet() - "SHA256SUMS.txt")
+                for ((name, expected) in sums) {
+                    check(hash(zip.getInputStream(requireNotNull(zip.getEntry(name))).use { it.readBytes() }) == expected) {
+                        "Water4560 checksum mismatch: " + name
+                    }
+                }
+                val wanted = (0 until 30).map { "frames/water_vfx/%03d.png".format(Locale.ROOT,it) }
+                check(names.filter { it.startsWith("frames/") }.toSet() == wanted.toSet())
+                for ((i, name) in wanted.withIndex()) {
+                    val bytes = zip.getInputStream(requireNotNull(zip.getEntry(name))).use { it.readBytes() }
+                    // PNG IHDR color type 6 is truecolor + alpha, 8 bits per component.
+                    check(bytes.size > 33 && bytes[24].toInt() == 8 && bytes[25].toInt() == 6)
+                    val image = requireNotNull(ImageIO.read(bytes.inputStream()))
+                    check(image.width == 360 && image.height == 640 && image.colorModel.hasAlpha())
+                    val w = image.width
+                    val h = image.height
+                    fun alpha(x: Int, y: Int) = image.getRGB(x,y).ushr(24)
+                    check((0 until w).all { x -> alpha(x,0) == 0 && alpha(x,h-1) == 0 })
+                    check((0 until h).all { y -> alpha(0,y) == 0 && alpha(w-1,y) == 0 })
+                    val visible = (0 until h).any { y -> (0 until w).any { x -> alpha(x,y) != 0 } }
+                    check(visible == (i in 13..28)) { "Unexpected alpha timing in " + name }
+                    File(out, name.substringAfterLast('/')).writeBytes(bytes)
+                }
+                logger.lifecycle("Verified Water4560 v0.2: 41 checksums, 30 RGBA 360x640 frames, transparent outer edges, 3000 ms, no re-encoding")
+            }
+        } finally {
+            archive.delete()
+        }
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(generatedWaterAssets)
+tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.endsWith("Assets")) }.configureEach {
+    dependsOn(prepareWater4560Assets)
 }

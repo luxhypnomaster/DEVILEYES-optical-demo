@@ -20,8 +20,13 @@ class RysminogSceneView(context: Context) : View(context) {
     private val ui = Handler(Looper.getMainLooper())
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val worker = Executors.newSingleThreadExecutor()
-    private var frame: Bitmap? = null
-    private var desiredKey: String? = null
+    private data class DecodedFrame(val base: Bitmap, val water: Bitmap?)
+    private var frame: DecodedFrame? = null
+    private var desiredKey: Water4560Timeline.Frame? = null
+    private var waterReady = runCatching {
+        context.assets.list("wp04/water4560/v02").orEmpty().toSet() ==
+            (0 until Water4560Timeline.FRAME_COUNT).map { Water4560Timeline.framePath(it).substringAfterLast('/') }.toSet()
+    }.getOrDefault(false)
     private var scene = SceneSnapshot(ScenePhase.WAITING, 0L)
     private var portraitFinal = false
     private val clipCounts = mapOf("01_crawl" to 30, "09_spawn" to 30, "03_hit" to 30,
@@ -40,7 +45,7 @@ class RysminogSceneView(context: Context) : View(context) {
     private var running = false
     private var disposed = false
     private var generation = 0L
-    private var requested: String? = null
+    private var requested: Water4560Timeline.Frame? = null
     private var busy = false
     private val tick = object : Runnable {
         override fun run() {
@@ -51,22 +56,41 @@ class RysminogSceneView(context: Context) : View(context) {
                 requested = key
                 val token = generation
                 worker.execute {
-                    val bitmap = try {
-                        context.assets.open(key).use { BitmapFactory.decodeStream(it) }
+                    fun decode(path: String, w: Int, h: Int): Bitmap? = try {
+                        context.assets.open(path).use { BitmapFactory.decodeStream(it) }?.let {
+                            if (it.width == w && it.height == h) it
+                            else { it.recycle(); null }
+                        }
                     } catch (e: Exception) {
-                        Log.e("RysminogScene", "Unable to read virtual frame: $key", e)
+                        Log.e("RysminogScene", "Unable to read virtual frame: $path", e)
                         null
                     }
+                    val base = decode(key.base, 640, 360)
+                    val water = if (base != null && key.water != null)
+                        decode(key.water, Water4560Timeline.WIDTH, Water4560Timeline.HEIGHT) else null
+                    val overlayFailed = key.water != null && base != null && water == null
                     ui.post {
                         busy = false
                         if (disposed || token != generation) {
-                            bitmap?.recycle()
-                        } else if (bitmap != null) {
-                            frame = bitmap
+                            base?.recycle()
+                            water?.recycle()
+                        } else if (base != null && !overlayFailed) {
+                            // Publish both layers atomically; an overlay can
+                            // never be combined with a baked-water frame.
+                            frame = DecodedFrame(base, water)
                             invalidate()
                         } else {
-                            // Quarantine only the failed clip; keep later scene states available.
-                            availableClips.remove(RysminogTimeline.clipName(key))
+                            base?.recycle()
+                            water?.recycle()
+                            if (overlayFailed) {
+                                Log.w("RysminogScene", "Water4560 unavailable; use original composite only")
+                                waterReady = false
+                                frame = null
+                                generation++
+                            } else {
+                                // Quarantine only the failed clip.
+                                availableClips.remove(RysminogTimeline.clipName(key.base))
+                            }
                             requested = null
                             renderScene(scene, portraitFinal)
                             invalidate()
@@ -90,9 +114,10 @@ class RysminogSceneView(context: Context) : View(context) {
         this.scene = scene
         this.portraitFinal = portraitFinal
         val key = if (portraitFinal && scene.phase == ScenePhase.ESSENCE_ABSORPTION) null
-            else RysminogTimeline.availableFrame(scene, availableClips)
-        val transition = RysminogTimeline.transition(desiredKey, key)
-        if (transition != RysminogTimeline.ClipTransition.CONTINUE) {
+            else Water4560Timeline.select(scene, availableClips, waterReady)
+        val transition = RysminogTimeline.transition(desiredKey?.base, key?.base)
+        val waterBoundary = (desiredKey?.water != null) != (key?.water != null)
+        if (transition != RysminogTimeline.ClipTransition.CONTINUE || waterBoundary) {
             generation++
             requested = null
             if (transition == RysminogTimeline.ClipTransition.CLEAR) frame = null
@@ -100,7 +125,7 @@ class RysminogSceneView(context: Context) : View(context) {
             // atomically in the UI callback after the new bitmap is decoded.
         }
         desiredKey = key
-        if (phaseChanged || transition != RysminogTimeline.ClipTransition.CONTINUE) invalidate()
+        if (phaseChanged || transition != RysminogTimeline.ClipTransition.CONTINUE || waterBoundary) invalidate()
     }
 
     fun resumePlayback() {
@@ -127,7 +152,7 @@ class RysminogSceneView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val image = frame
+        val image = frame?.base
         // Preserve the initial placement and common sprite pivot as the
         // purely virtual encounter distance changes; no per-frame resizing.
         val fit = min(width / 640f, height / 360f)
@@ -135,6 +160,13 @@ class RysminogSceneView(context: Context) : View(context) {
         val left = width / 2f - 320f * scale
         val top = height / 2f + 45f * fit * .45f - 225f * scale
         image?.let { canvas.drawBitmap(it, null, RectF(left, top, left + 640f * scale, top + 360f * scale), paint) }
+        if (scene.phase == ScenePhase.WATER_SPIT && desiredKey?.water != null) {
+            frame?.water?.let { water ->
+                Water4560Timeline.placement(left, top, scale, width.toFloat(), height.toFloat())?.let { b ->
+                    canvas.drawBitmap(water, null, RectF(b.left,b.top,b.left+b.width,b.top+b.height), paint)
+                }
+            }
+        }
         val text = when (scene.phase) {
             ScenePhase.ESSENCE_IDLE -> "Плазма: коснитесь центра"
             ScenePhase.ESSENCE_ABSORPTION -> "Поглощение"
