@@ -50,6 +50,7 @@ import io.github.devileyes.opticaldemo.game.CharacterProfile
 
 class MainActivity : ComponentActivity() {
     private var session = VirtualSession()
+    private lateinit var audio: GameAudio
     private val characterStore by lazy { CharacterProfileStore(this) }
     private var profileReadable = true
     private var profileSaved = true
@@ -127,6 +128,16 @@ class MainActivity : ComponentActivity() {
         val portrait = plasmaPortrait.renderScene(snapshot, rysminogScene, foreground && gameVisible)
         rysminogScene.renderScene(snapshot, portrait)
     }
+    private fun syncAudioContext() {
+        if (::audio.isInitialized) audio.context(AudioRules.context(gameVisible, session.scene.phase))
+    }
+
+    private fun emitAudioChanges(before: io.github.devileyes.opticaldemo.game.GameWorld) {
+        if (::audio.isInitialized && gameVisible && foreground) {
+            AudioRules.events(before, world).forEach(audio::event)
+        }
+    }
+
     private fun advanceSession(now: Long) {
         val anchor = sessionAnchorMs ?: return
         val before = world
@@ -134,8 +145,18 @@ class MainActivity : ComponentActivity() {
             it.spellId to ((it.remainingMillis + 999L) / 1000L)
         }
         val previousDamageEvents = session.playerDamageEvents
+        val previousPhase = session.scene.phase
         session.advance((now - anchor).coerceAtLeast(0L), clock.active)
         sessionAnchorMs = now
+        emitAudioChanges(before)
+        if (gameVisible && foreground && before.selectedId != null && before.selectedId == world.selectedId) {
+            val nextPhase = session.scene.phase
+            if (previousPhase != ScenePhase.EXILED && nextPhase == ScenePhase.EXILED)
+                audio.event("creature_despawned")
+            else if (previousPhase == ScenePhase.EXILED && nextPhase == ScenePhase.SPAWN)
+                audio.event("creature_spawned")
+        }
+        syncAudioContext()
         if (session.playerDamageEvents != previousDamageEvents) {
             acknowledgePlayerDamage()
             // Existing bounded edge tint, not a hardware flash.
@@ -183,8 +204,12 @@ class MainActivity : ComponentActivity() {
                 formula.text = if (spell != null) getString(R.string.game_formula_found, spell.displayName, spell.manaCost) else getString(R.string.game_formula_unknown)
                 setPlayerMana(castMana.settle(world.player.manaHalf, spell != null))
                 if (spell != null) {
+                    val beforeWorld = world
                     val before = world.player
                     session.apply(spell.id)
+                    emitAudioChanges(beforeWorld)
+                    audio.event(AudioRules.spellSound(spell.id, beforeWorld, world))
+                    syncAudioContext()
                     acknowledge(InterfaceEvent.PUZZLE_COMPLETE)
                     if (screenEffectEnabled) {
                         val cue = ResourceCues.forChange(before, world.player,
@@ -192,7 +217,7 @@ class MainActivity : ComponentActivity() {
                         resourceTint.showCue(cue)
                     }
                     renderSceneArtwork()
-                }
+                } else audio.event("spell_interrupted")
                 centralVfx.finishAttempt(spell != null, now)
                 draft.clear()
                 seal.clearTrace()
@@ -242,6 +267,7 @@ class MainActivity : ComponentActivity() {
             CharacterProfile()
         }
         session = VirtualSession(profile, ::saveProfile)
+        audio = GameAudio(this, { if (::grimoire.isInitialized) grimoire.stopFeedback() })
         buildScreen()
         if (!profileReadable)
             android.widget.Toast.makeText(this, "Не удалось прочитать профиль", android.widget.Toast.LENGTH_LONG).show()
@@ -257,6 +283,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         foreground = true
+        audio.resume(AudioRules.context(gameVisible, session.scene.phase))
         if (gameVisible) {
             rysminogScene.resumePlayback()
             startManaRegen()
@@ -269,6 +296,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (::audio.isInitialized) audio.pause()
         if (::grimoire.isInitialized) grimoire.stopFeedback()
         rysminogScene.pausePlayback()
         foreground = false
@@ -281,6 +309,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (::audio.isInitialized) audio.close()
         if (::grimoire.isInitialized) grimoire.dispose()
         rysminogScene.dispose()
         plasmaPortrait.dispose()
@@ -433,6 +462,7 @@ class MainActivity : ComponentActivity() {
         if (::grimoire.isInitialized) grimoire.stopFeedback()
         rysminogScene.pausePlayback()
         gameVisible = false
+        syncAudioContext()
         pausePuzzle()
         releasePreview()
         gameLayout.visibility = View.GONE
@@ -460,6 +490,7 @@ class MainActivity : ComponentActivity() {
         }
         sessionStarted = true
         gameVisible = true
+        syncAudioContext()
         menuLayout.visibility = View.GONE
         infoSection.removeAllViews()
         infoSection.visibility = View.GONE
@@ -610,6 +641,8 @@ class MainActivity : ComponentActivity() {
             advanceSession(SystemClock.elapsedRealtime())
             val absorbed = gameVisible && foreground && session.tryAbsorb()
             if (absorbed) {
+                audio.event("plasma_absorption")
+                syncAudioContext()
                 acknowledge(InterfaceEvent.COLLECTION)
                 renderSceneArtwork()
                 renderHud()
@@ -679,7 +712,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         grimoire = GrimoireView(this, { pentagramArtwork() }, { hapticsEnabled },
-            { foreground && !gameVisible }) { showMenu() }.apply { visibility = View.GONE }
+            { foreground && !gameVisible }, { audio.pageGain() }) { showMenu() }.apply { visibility = View.GONE }
         infoSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER
@@ -708,7 +741,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setPlayerMana(pool: Pool) {
+        val before = world
         session.setPlayerMana(pool)
+        emitAudioChanges(before)
     }
 
     private fun renderHud() {
@@ -800,6 +835,7 @@ class MainActivity : ComponentActivity() {
         val message = when(id) {
             "bestiary" -> "Бестиарий\nРысьминог — вымышленное игровое существо.\nHP: "+(creature?.health?.current ?: 20)+
                 " · Щит: "+(creature?.shield?.current ?: 10)+" · Мана: "+((creature?.manaHalf?.current ?: 200)/2)
+            "audio" -> "Звук и вибрация"
             else -> "Настройки MVP-01"
         }
         infoSection.addView(TextView(this).apply {
@@ -808,7 +844,52 @@ class MainActivity : ComponentActivity() {
             setTextColor(0xffefd39b.toInt())
             gravity = android.view.Gravity.CENTER
         }, LinearLayout.LayoutParams(-1,-2))
+        if (id == "audio") {
+            infoSection.addView(android.widget.Switch(this).apply {
+                text = "Музыка"
+                isChecked = audio.musicEnabled
+                setTextColor(0xffefd39b.toInt())
+                setOnCheckedChangeListener { _, checked -> audio.setMusicEnabled(checked) }
+            }, LinearLayout.LayoutParams(-1,-2))
+            fun volumeRow(name: String, initial: Int, systemDefault: Boolean = false, change: (Int) -> Unit) {
+                val caption = TextView(this).apply {
+                    text = if (systemDefault) "$name: системный уровень" else "$name: $initial%"
+                    setTextColor(0xffefd39b.toInt())
+                }
+                infoSection.addView(caption, LinearLayout.LayoutParams(-1,-2))
+                infoSection.addView(android.widget.SeekBar(this).apply {
+                    max = 100
+                    progress = initial
+                    contentDescription = name
+                    setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(bar: android.widget.SeekBar?, value: Int, fromUser: Boolean) {
+                            if (fromUser) { change(value); caption.text = "$name: $value%" }
+                        }
+                        override fun onStartTrackingTouch(bar: android.widget.SeekBar?) = Unit
+                        override fun onStopTrackingTouch(bar: android.widget.SeekBar?) = Unit
+                    })
+                }, LinearLayout.LayoutParams(-1, dp(48)))
+            }
+            volumeRow("Громкость музыки", audio.musicPercent, change = audio::setMusicPercent)
+            volumeRow("Громкость эффектов", audio.sfxPercent, !audio.sfxChosen, audio::setSfxPercent)
+            infoSection.addView(android.widget.Switch(this).apply {
+                text = "Вибрация интерфейса"
+                isChecked = hapticsEnabled
+                setTextColor(0xffefd39b.toInt())
+                setOnCheckedChangeListener { _, checked -> hapticsEnabled = checked }
+            }, LinearLayout.LayoutParams(-1,-2))
+            infoSection.addView(Button(this).apply {
+                text = "В настройки"
+                isAllCaps = false
+                setOnClickListener { showInfoSection("settings") }
+            }, LinearLayout.LayoutParams(-1,-2))
+        }
         if (id == "settings") {
+            infoSection.addView(Button(this).apply {
+                text = "Звук и вибрация"
+                isAllCaps = false
+                setOnClickListener { showInfoSection("audio") }
+            }, LinearLayout.LayoutParams(-1,-2))
             infoSection.addView(android.widget.Switch(this).apply {
                 text = "Вибрация интерфейса"
                 isChecked = hapticsEnabled

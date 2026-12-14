@@ -112,7 +112,7 @@ class GameAudio(context: Context, private val stopPageSound: () -> Unit,
     val sfxChosen: Boolean get() = prefs.contains("sfx_percent")
     private val listener = AudioManager.OnAudioFocusChangeListener { change ->
         handler.post {
-            if (closed || !foreground) return@post
+            if (closed || !foreground || !focusRequested) return@post
             if (change == AudioManager.AUDIOFOCUS_GAIN) {
                 focus = true
                 failedContext = null
@@ -129,7 +129,8 @@ class GameAudio(context: Context, private val stopPageSound: () -> Unit,
     }
     private val focusRequest: AudioFocusRequest? = if (Build.VERSION.SDK_INT >= 26)
         AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes)
-            .setWillPauseWhenDucked(true).setOnAudioFocusChangeListener(listener, handler).build()
+            .setWillPauseWhenDucked(true).setAcceptsDelayedFocusGain(true)
+            .setOnAudioFocusChangeListener(listener, handler).build()
         else null
 
     init {
@@ -238,8 +239,8 @@ class GameAudio(context: Context, private val stopPageSound: () -> Unit,
 
     fun event(id: String) {
         if (!active || sfxPercent == 0) return
-        val cue = catalog.cues[id] ?: return
-        val available = cue.variants.filter { samples[it] in loaded }
+        val cue = catalog.cues[id] ?: run { Log.w(AUDIO_TAG, "Unknown SFX: $id"); return }
+        val available = cue.variants.filter { samples[it]?.let(loaded::contains) == true }
         val choices = AudioRules.eligibleVariants(available, lastVariant[id])
         if (choices.isEmpty()) { Log.w(AUDIO_TAG, "No ready SFX for $id"); return }
         val clip = catalog.sfx.getValue(choices.random(random))
@@ -298,8 +299,11 @@ class GameAudio(context: Context, private val stopPageSound: () -> Unit,
     private fun fail(slot: Slot, reason: String) {
         if (!owned(slot)) return
         failedContext = slot.context
-        if (primary === slot) primary = null
-        if (incoming === slot) incoming = null
+        if (primary === slot) {
+            primary = incoming?.takeIf { it.started }
+            if (primary == null) incoming?.let { release(it) }
+            incoming = null
+        } else if (incoming === slot) incoming = null
         fadeStart = null
         release(slot)
         Log.w(AUDIO_TAG, reason)
@@ -312,7 +316,11 @@ class GameAudio(context: Context, private val stopPageSound: () -> Unit,
         val pos = positions[context] ?: Position(0, 0)
         val index = pos.index.coerceIn(0, list.lastIndex)
         val clip = list[index]
-        val player = MediaPlayer()
+        val player = runCatching { MediaPlayer() }.getOrElse {
+            failedContext = context
+            Log.w(AUDIO_TAG, "Cannot allocate music player", it)
+            return
+        }
         val slot = Slot(context, index, clip, player)
         if (secondary) incoming = slot else primary = slot
         try {

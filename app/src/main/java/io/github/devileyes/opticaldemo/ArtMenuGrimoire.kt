@@ -154,6 +154,7 @@ class ArtMenuView(context: Context, private val select: (String) -> Unit) : Fram
 class GrimoireView(context: Context, private val menuArtwork: () -> Bitmap,
                    private val hapticsEnabled: () -> Boolean,
                    private val feedbackActive: () -> Boolean,
+                   private val pageGain: () -> Float,
                    private val returnToMenu: () -> Unit) : FrameLayout(context) {
     private val nav = BookNavigation()
     private val pageFeedback = PageTurnFeedback(context)
@@ -168,7 +169,7 @@ class GrimoireView(context: Context, private val menuArtwork: () -> Bitmap,
             BookSwipe.Direction.PREVIOUS -> nav.previous()
         }
         if (changed && renderPage() && feedbackActive()) {
-            pageFeedback.play()
+            pageFeedback.play(pageGain())
             InterfaceFeedback.emit(this, InterfaceEvent.PAGE_TURN,
                 hapticsEnabled(), true)
         }

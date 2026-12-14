@@ -26,12 +26,13 @@ class PageTurnFeedback(private val context: Context) {
         soundId = pool.load(context, R.raw.page_turn, 1)
     }
 
-    fun play() {
-        if (disposed || soundId == 0 || loadedId != soundId) return
+    fun play(gain: Float = 1f) {
+        if (disposed || soundId == 0 || loadedId != soundId || gain <= 0f) return
         if (Settings.System.getInt(context.contentResolver,
                 Settings.System.SOUND_EFFECTS_ENABLED, 1) == 0) return
         stop()
-        streamId = pool.play(soundId, .65f, .65f, 1, 0, 1f)
+        val volume = .65f * gain.coerceIn(0f, 1f)
+        streamId = pool.play(soundId, volume, volume, 1, 0, 1f)
     }
 
     fun stop() {
