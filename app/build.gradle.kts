@@ -224,3 +224,38 @@ android.sourceSets.getByName("main").assets.srcDir(generatedWaterAssets)
 tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.endsWith("Assets")) }.configureEach {
     dependsOn(prepareWater4560Assets)
 }
+
+
+// PK-042: rebuild exactly the supplied reference PNG without resampling,
+// recolouring or embedding runtime data. Retain its complete source bytes.
+val bestiarySourceParts = layout.projectDirectory.dir("bestiary-library/v0.2")
+val generatedBestiaryAssets = layout.buildDirectory.dir("generated/devileyesBestiary/assets")
+val prepareBestiaryAssets by tasks.registering {
+    inputs.dir(bestiarySourceParts)
+    inputs.property("sourceSha256", "b5e7fbda9175f0035f0d291596bb64d3c1903e49a834d671c9e00d516cd28831")
+    outputs.dir(generatedBestiaryAssets)
+    doLast {
+        val parts = (0 until 6).map { bestiarySourceParts.file("part%02d.bin".format(Locale.ROOT, it)).asFile }
+        check(parts.all { it.isFile } && parts.sumOf { it.length() } == 3205596L)
+        val bytes = java.io.ByteArrayOutputStream().apply {
+            parts.forEach { part -> part.inputStream().use { it.copyTo(this) } }
+        }.toByteArray()
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        check(hash == "b5e7fbda9175f0035f0d291596bb64d3c1903e49a834d671c9e00d516cd28831")
+        check(bytes.take(8).map { it.toInt() and 255 } == listOf(137,80,78,71,13,10,26,10))
+        val image = requireNotNull(ImageIO.read(bytes.inputStream()))
+        check(image.width == 936 && image.height == 1664)
+        check(image.width * 16 == image.height * 9)
+        val dest = generatedBestiaryAssets.get().asFile
+        dest.deleteRecursively()
+        val target = File(dest, "art09/bestiary/rysminog_v02.png")
+        target.parentFile.mkdirs()
+        target.writeBytes(bytes)
+        logger.lifecycle("Verified PK-042 bestiary v0.2: SHA-256, 936x1664, 9:16, original PNG bytes")
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(generatedBestiaryAssets)
+tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.endsWith("Assets")) }.configureEach {
+    dependsOn(prepareBestiaryAssets)
+}

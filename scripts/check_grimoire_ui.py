@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """PR-only UI smoke check, exclusively on a fresh isolated Android emulator."""
 import pathlib
+import hashlib
+import struct
+import zipfile
 import re
 import subprocess
 import sys
@@ -22,6 +25,13 @@ def main():
         raise SystemExit("usage: check_grimoire_ui.py APK OUTPUT_DIR")
     apk, output = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
     output.mkdir(parents=True, exist_ok=True)
+    # Check the resource actually packaged into the diagnostic APK, not only
+    # the reconstructed source. Android must receive the original PNG bytes.
+    with zipfile.ZipFile(apk) as archive:
+        png = archive.read("assets/art09/bestiary/rysminog_v02.png")
+        assert hashlib.sha256(png).hexdigest() == "b5e7fbda9175f0035f0d291596bb64d3c1903e49a834d671c9e00d516cd28831"
+        assert png[:8] == b"\x89PNG\r\n\x1a\n" and png[12:16] == b"IHDR"
+        assert struct.unpack(">II", png[16:24]) == (936, 1664)
     devices = subprocess.check_output(["adb", "devices"], text=True).splitlines()[1:]
     ready = [line.split()[0] for line in devices if line.split()[1:] == ["device"]]
     if len(ready) != 1 or not ready[0].startswith("emulator-"):
@@ -186,6 +196,24 @@ def main():
     root = snapshot(expected=title(0))
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     snapshot(expected=BOOK)
+
+    # PK-042: check the real navigation entry and both return paths.
+    bestiary = "Бестиарий"
+    bestiary_page = "Рысьминог — страница бестиария"
+    root = snapshot(expected=bestiary)
+    tap(root, bestiary)
+    root = snapshot("bestiary-v02", bestiary_page)
+    picture = node(root, bestiary_page)
+    assert picture.attrib.get("class") == "android.widget.ImageView", picture.attrib
+    assert bounds(node(root, "В меню"))[1] >= bounds(picture)[3], "Bestiary return overlays artwork"
+    assert not find_all(root, title(0))
+    tap(root, "В меню")
+    root = snapshot(expected=bestiary)
+    tap(root, bestiary)
+    snapshot(expected=bestiary_page)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    snapshot(expected=bestiary)
+    print("PASS: PK-042 original PNG hash/dimensions in APK, bestiary image, separate return button, menu and system back.", flush=True)
 
     root = settings()
     h, s = checked(root, HAPTICS), checked(root, SCREEN)
