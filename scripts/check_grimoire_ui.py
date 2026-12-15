@@ -3,6 +3,7 @@
 import pathlib
 import hashlib
 import struct
+import shlex
 import zipfile
 import re
 import subprocess
@@ -233,6 +234,65 @@ def main():
     tap(root, SCREEN)
     root = snapshot("settings-restored", HAPTICS)
     assert checked(root, HAPTICS) == h and checked(root, SCREEN) == s
+    # Upgrade-data fixture, NOT an install over the real signed APK. The old
+    # value uses the exact v16 schema and legacy curve, with allocated ranks
+    # and a credited episode. The script already requires a fresh emulator
+    # with no preinstalled app and installs only the diagnostic candidate.
+    old = "1|4|100|2|1|1|1|1|7|8"
+    migrated = "2|6|0|6|1|1|1|1|7|8"
+    spent = "2|6|0|5|2|1|1|1|7|8"
+    primary_path = "shared_prefs/character_profile.xml"
+    backup_path = "shared_prefs/character_profile_migration_backup.xml"
+
+    def profile_value(path, key):
+        raw = adb("exec-out", "run-as", PACKAGE, "cat", path, binary=True)
+        value = ET.fromstring(raw).find("string[@name='" + key + "']")
+        assert value is not None, "Missing " + key
+        return value.text
+
+    def stop():
+        adb("shell", "am", "force-stop", PACKAGE)
+
+    stop()
+    # Do not destroy an existing record, even on the fresh test device.
+    existing = adb("shell", "run-as", PACKAGE, "ls", "shared_prefs")
+    assert "character_profile.xml" not in existing
+    assert "character_profile_migration_backup.xml" not in existing
+    xml = '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="profile">' + old + '</string></map>'
+    command = "mkdir -p shared_prefs && printf '%s' " + shlex.quote(xml) + " > " + primary_path
+    adb("shell", "run-as " + PACKAGE + " sh -c " + shlex.quote(command))
+    assert profile_value(primary_path, "profile") == old
+    launch()
+    root = snapshot(expected="Персонаж")
+    assert profile_value(primary_path, "profile") == migrated
+    assert profile_value(backup_path, "schema1_original") == old
+    for _ in range(2):
+        stop()
+        launch()
+        root = snapshot(expected="Персонаж")
+        assert profile_value(primary_path, "profile") == migrated
+        assert profile_value(backup_path, "schema1_original") == old
+    tap(root, "Персонаж")
+    root = snapshot("profile-migrated", "Уровень 6")
+    assert find_all(root, "Опыт 0 / 162")
+    health = "Повысить: Здоровье, +1, 1 очко"
+    root = snapshot(expected=health)
+    tap(root, health)
+    root = snapshot("profile-spent", "Уровень 6")
+    assert profile_value(primary_path, "profile") == spent
+    assert profile_value(backup_path, "schema1_original") == old
+    stop()
+    launch()
+    root = snapshot(expected="Персонаж")
+    tap(root, "Персонаж")
+    root = snapshot("profile-restarted", "Уровень 6")
+    assert profile_value(primary_path, "profile") == spent
+    assert profile_value(backup_path, "schema1_original") == old
+    assert find_all(root, "Очки развития 5") or find_all(root, "Свободные очки 5")
+    print("PASS: schema-1 v16 fixture migrated once, original backup retained, ranks/points/reward ledger preserved, two process restarts, one spend persisted across restart.", flush=True)
+    (output / "profile-migration-result.txt").write_text(
+        "PASS: diagnostic schema-1 fixture, not signed APK update\noriginal: " + old +
+        "\nmigrated: " + migrated + "\nafter spend and restart: " + spent + "\n", encoding="utf-8")
     message = "PASS: five original image views, ordered non-cyclic navigation, no overlapping controls, both returns to menu, independent persistent UI preferences; swipes both ways, no wrap, tap/vertical gesture unchanged."
     print(message)
     (output / "result.txt").write_text(message + "\n", encoding="utf-8")
