@@ -823,30 +823,25 @@ class MainActivity : ComponentActivity() {
             }
         }.onFailure { android.util.Log.e("Bestiary", "Use existing text fallback", it) }
             .getOrNull() ?: return false
-        infoSection.setPadding(dp(8), dp(4), dp(8), dp(4))
+        infoSection.setPadding(0, 0, 0, 0)
+        // The artwork already includes the reference resource indicators.
+        // Reserve only a compact navigation row; never overlay the original PNG.
         infoSection.addView(ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageBitmap(bitmap)
             contentDescription = "Рысьминог — страница бестиария"
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }, LinearLayout.LayoutParams(-1, 0, 1f))
-        val creature = world.selected?.resources
-        val caption = if (creature != null) "Текущие показатели" else "Справочные значения"
-        // Preserve the existing values and the original text-only fallback.
-        // Do not infer game data from the illustration or its icons.
-        infoSection.addView(TextView(this).apply {
-            text = caption + "\nHP: " + (creature?.health?.current ?: 20) +
-                " · Щит: " + (creature?.shield?.current ?: 10) +
-                " · Мана: " + ((creature?.manaHalf?.current ?: 200) / 2)
-            textSize = 14f
-            setTextColor(0xffefd39b.toInt())
-            gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, -2))
-        infoSection.addView(Button(this).apply {
-            text = "В меню"
-            isAllCaps = false
+        infoSection.addView(ImageButton(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageBitmap(pentagramArtwork())
+            contentDescription = "В главное меню"
+            setPadding(0, 0, 0, 0)
             setOnClickListener { showMenu() }
-        }, LinearLayout.LayoutParams(-1, -2))
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+            gravity = Gravity.END
+        })
         return true
     }
 

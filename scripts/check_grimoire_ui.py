@@ -206,15 +206,28 @@ def main():
     root = snapshot("bestiary-v02", bestiary_page)
     picture = node(root, bestiary_page)
     assert picture.attrib.get("class") == "android.widget.ImageView", picture.attrib
-    assert bounds(node(root, "В меню"))[1] >= bounds(picture)[3], "Bestiary return overlays artwork"
+    return_button = node(root, MENU)
+    assert return_button.attrib.get("class") == "android.widget.ImageButton", return_button.attrib
+    assert return_button.attrib.get("clickable") == "true", return_button.attrib
+    picture_bounds = bounds(picture)
+    button_bounds = bounds(return_button)
+    assert button_bounds[1] >= picture_bounds[3], "Bestiary return overlays artwork"
+    assert button_bounds[2] == picture_bounds[2], "Bestiary pentagram is not right-aligned"
+    assert not find_all(root, "В меню"), "Legacy grey return button remains"
+    for n in root.iter("node"):
+        if n.get("package") == PACKAGE:
+            label = n.get("text") or ""
+            assert not any(term in label for term in (
+                "Текущие показатели", "Справочные значения", "HP:", "Щит:", "Мана:", "Прана:"
+            )), "Duplicate bestiary resources: " + label
     assert not find_all(root, title(0))
-    tap(root, "В меню")
+    tap(root, MENU)
     root = snapshot(expected=bestiary)
     tap(root, bestiary)
     snapshot(expected=bestiary_page)
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     snapshot(expected=bestiary)
-    print("PASS: PK-042 original PNG hash/dimensions in APK, bestiary image, separate return button, menu and system back.", flush=True)
+    print("PASS: PK-042 original PNG hash/dimensions in APK, bestiary image, no duplicate resources, right-aligned pentagram, menu and system back.", flush=True)
 
     root = settings()
     h, s = checked(root, HAPTICS), checked(root, SCREEN)
