@@ -82,7 +82,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var grimoire: GrimoireView
     private lateinit var infoSection: LinearLayout
     private lateinit var entityBars: LinearLayout
-    private lateinit var playerBars: LinearLayout
+    private lateinit var playerResourceBars: PlayerResourceBars
+    private val playerAmounts = mutableListOf<TextView>()
     private lateinit var effectRows: LinearLayout
     private lateinit var effectScroll: ScrollView
     private var sessionAnchorMs: Long? = null
@@ -623,7 +624,7 @@ class MainActivity : ComponentActivity() {
                 } else if (draft.canAddPaidElement(element)) {
                     if (castMana.canPay(world.player.manaHalf, 2) && draft.add(element)) {
                         setPlayerMana(castMana.pay(world.player.manaHalf, 2))
-                        renderBars(playerBars, world.player)
+                        renderPlayerHud()
                         accepted = true
                     }
                 } else {
@@ -649,7 +650,31 @@ class MainActivity : ComponentActivity() {
             }
             absorbed
         }
-        val sealLayers = FrameLayout(this)
+        // Keep the seal and all its touch regions intact. The thin display-only
+        // overlay is laid out within the existing free gap between right medallions.
+        playerResourceBars = PlayerResourceBars(this)
+        val sealLayers = object : FrameLayout(this) {
+            override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+                super.onLayout(changed, l, t, r, b)
+                val upper = seal.medallionBoundsAt(1)
+                val lower = seal.medallionBoundsAt(3)
+                if (upper != null && lower != null && width >= PlayerResourceBars.WIDTH_PX) {
+                    val gapTop = kotlin.math.ceil(upper.bottom).toInt()
+                    val gapBottom = kotlin.math.floor(lower.top).toInt()
+                    val barHeight = minOf(dp(96), (gapBottom - gapTop).coerceAtLeast(0))
+                    val barWidth = PlayerResourceBars.WIDTH_PX
+                    val x = (maxOf(upper.right, lower.right).toInt() - barWidth)
+                        .coerceIn(0, width - barWidth)
+                    val y = gapTop + (gapBottom - gapTop - barHeight) / 2
+                    playerResourceBars.measure(
+                        View.MeasureSpec.makeMeasureSpec(barWidth, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(barHeight, View.MeasureSpec.EXACTLY))
+                    playerResourceBars.layout(x, y, x + barWidth, y + barHeight)
+                } else {
+                    playerResourceBars.layout(0, 0, 0, 0)
+                }
+            }
+        }
         rysminogScene = RysminogSceneView(this)
         sealLayers.addView(rysminogScene, FrameLayout.LayoutParams(-1, -1))
         centralVfx = CentralVfxView(this)
@@ -666,26 +691,49 @@ class MainActivity : ComponentActivity() {
         sealLayers.addView(castRing, FrameLayout.LayoutParams(-1, -1))
         // Owner: personal contour is the top decorative layer; blue remains unchanged.
         sealLayers.addView(personalHalo, FrameLayout.LayoutParams(-1, -1))
+        sealLayers.addView(playerResourceBars, FrameLayout.LayoutParams(PlayerResourceBars.WIDTH_PX, 0))
         layout.addView(sealLayers, LinearLayout.LayoutParams(-1, 0, 1f))
-        formula = label()
+        formula = label().apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(4), 0, dp(4), 0)
+            setShadowLayer(dp(1).toFloat(), 0f, 1f, Color.BLACK)
+        }
         layout.addView(formula)
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            setBackgroundColor(0xe01a222b.toInt())
+            gravity = Gravity.BOTTOM
+            setPadding(dp(4), 0, dp(4), 0)
+            setBackgroundColor(Color.TRANSPARENT)
         }
-        playerBars = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        bottom.addView(playerBars, LinearLayout.LayoutParams(0, -2, 1f))
+        val numbers = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        listOf("health", "shield", "prana_rainbow").forEach { icon ->
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            row.addView(ImageView(this).apply {
+                setImageBitmap(PlayerResourceBars.artwork(context, "icons/" + icon + ".png"))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(18), dp(18)))
+            val amount = TextView(this).apply {
+                textSize = 12f
+                setTextColor(0xfff5e8c7.toInt())
+                setShadowLayer(dp(1).toFloat(), 0f, 1f, Color.BLACK)
+                setPadding(dp(4), 0, 0, 0)
+                setSingleLine(true)
+            }
+            playerAmounts.add(amount)
+            row.addView(amount, LinearLayout.LayoutParams(-2, -2))
+            numbers.addView(row, LinearLayout.LayoutParams(-1, dp(18)))
+        }
+        bottom.addView(numbers, LinearLayout.LayoutParams(0, -2, 1f))
         val menuButton = ImageButton(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = getString(R.string.game_menu)
-            setImageBitmap(pentagramArtwork())
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setImageBitmap(PlayerResourceBars.artwork(context, "navigation/pentagram.png"))
+            setPadding(0, 0, 0, 0)
             setOnClickListener { showMenu() }
         }
-        bottom.addView(menuButton, LinearLayout.LayoutParams(dp(72), dp(72)))
+        bottom.addView(menuButton, LinearLayout.LayoutParams(dp(56), dp(56)))
         layout.addView(bottom)
         // The approved gameplay HUD has one menu button only. No new device actions.
         cameraStatus = label().apply { setText(R.string.game_camera_off) }
@@ -749,8 +797,25 @@ class MainActivity : ComponentActivity() {
     private fun renderHud() {
         val selected = world.selected
         renderBars(entityBars, selected?.resources)
-        renderBars(playerBars, world.player)
+        renderPlayerHud()
         renderEffectRows(selected?.activeEffects.orEmpty())
+    }
+
+    private fun renderPlayerHud() {
+        val values = world.player
+        playerResourceBars.render(values)
+        fun number(value: Int, halfUnits: Boolean): String =
+            if (!halfUnits) value.toString() else (value / 2).toString() + if (value % 2 == 0) "" else ",5"
+        val pools = listOf(values.health, values.shield, values.manaHalf)
+        val names = listOf("Здоровье игрока", "Щит игрока", "Прана игрока")
+        playerAmounts.forEachIndexed { index, view ->
+            val pool = pools[index]
+            val amount = number(pool.current, index == 2) + "/" + number(pool.maximum, index == 2)
+            if (view.text.toString() != amount) {
+                view.text = amount
+                view.contentDescription = names[index] + ": " + amount
+            }
+        }
     }
 
     private fun renderBars(panel: LinearLayout, values: Resources?) {

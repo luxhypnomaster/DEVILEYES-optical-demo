@@ -339,6 +339,31 @@ def main():
     (output / "profile-migration-result.txt").write_text(
         "PASS: diagnostic schema-1 fixture, not signed APK update\noriginal: " + old +
         "\nmigrated: " + migrated + "\nafter spend and restart: " + spent + "\n", encoding="utf-8")
+    # Player HUD: test after the migration fixture, on this isolated emulator only.
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    root = snapshot(expected="Начать игру")
+    # Keep the optional camera disabled; no real camera or device is used.
+    adb("shell", "pm", "set-permission-flags", PACKAGE, "android.permission.CAMERA", "user-set", "user-fixed")
+    tap(root, "Начать игру")
+    root = snapshot("player-hud", "Шкалы игрока")
+    bars = bounds(node(root, "Шкалы игрока"))
+    assert bars[2] - bars[0] == 8, "Player bars must measure exactly 8 physical pixels"
+    light = bounds(node(root, "Свет"))
+    life = bounds(node(root, "Жизнь"))
+    assert light[3] <= bars[1] < bars[3] <= life[1], "Bars overlap right medallions"
+    assert bars[2] == max(light[2], life[2]), "Bars not aligned to right medallions"
+    menu = bounds(node(root, "Меню"))
+    for label in ("Здоровье игрока", "Щит игрока", "Прана игрока"):
+        matches = [n for n in root.iter("node") if n.get("package") == PACKAGE
+                   and (n.get("content-desc") or "").startswith(label + ": ")]
+        assert len(matches) == 1, label
+        assert "/" in (matches[0].get("text") or ""), label
+        number = bounds(matches[0])
+        assert number[2] <= menu[0] and number[3] <= menu[3], "Numbers overlap menu"
+    assert menu[1] >= life[3], "Menu overlaps the central seal"
+    tap(root, "Меню")
+    snapshot(expected=BOOK)
+    print("PASS: original player HUD, exact 8 physical pixels, right medallion gap, resource numbers and menu return.", flush=True)
     message = "PASS: five original image views, ordered non-cyclic navigation, no overlapping controls, both returns to menu, independent persistent UI preferences; swipes both ways, no wrap, tap/vertical gesture unchanged."
     print(message)
     (output / "result.txt").write_text(message + "\n", encoding="utf-8")
