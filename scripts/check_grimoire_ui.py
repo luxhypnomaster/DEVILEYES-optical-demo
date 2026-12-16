@@ -4,6 +4,7 @@ import pathlib
 import io
 import json
 import hashlib
+import math
 import struct
 import shlex
 import zipfile
@@ -44,6 +45,11 @@ def main():
                 assert not re.search(r"\bмана\b", path.read_text(encoding="utf-8"), re.IGNORECASE), str(path)
     print("PASS: Prana terminology source labels; internal mana identifiers retained.", flush=True)
     output.mkdir(parents=True, exist_ok=True)
+    # Digest the actual diagnostic APK, not the surrounding artifact ZIP.
+    with apk.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    (output / "diagnostic-apk-sha256.txt").write_text(digest + "\n", encoding="utf-8")
+    print("DIAGNOSTIC APK SHA-256: " + digest, flush=True)
     # Verify the exact original HUD source archive and each PNG actually in the APK.
     library = source.parent.parent / "hud-library" / "v0.2"
     hud_zip = b"".join((library / f"part{i:02d}.bin").read_bytes() for i in range(4))
@@ -399,6 +405,43 @@ def main():
     root = snapshot("formula-timeout", "Формула не распознана")
     assert node(root, "Подтвердить формулу").get("enabled") == "false"
     print("PASS: confirmation disabled without a recognized formula, existing automatic timeout retained.", flush=True)
+    # Real touch input, isolated emulator only. The prior timeout and the new
+    # drawing prompt occupy one text line; use the live SealHud hierarchy.
+    def completion_logs():
+        return [line for line in adb("logcat", "-d", "-s", "DEVILEYES-Formula:D", "*:S").splitlines()
+                if "finish mode=" in line]
+    before_completions = completion_logs()
+    assert any("finish mode=deadline recognized=false" in line for line in before_completions)
+    seals = [n for n in root.iter("node") if n.get("class") == "android.view.ViewGroup"
+             and any(child.get("content-desc") == "Свет" for child in n.findall("node"))]
+    assert len(seals) == 1, "Expected one existing screen seal"
+    x1, y1, x2, y2 = bounds(seals[0])
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    radius = min(x2 - x1, y2 - y1) * .29
+    def center(n):
+        a, b, c, d = bounds(n)
+        return (a + c) // 2, (b + d) // 2
+    def vertex(index):
+        angle = -math.pi / 2 + index * 2 * math.pi / 5
+        return round(cx + radius * math.cos(angle)), round(cy + radius * math.sin(angle))
+    confirm = center(node(root, "Подтвердить формулу"))
+    # Five distinct nodes and the free closure, then two confirmation taps.
+    # Single shell round trip avoids uiautomator's idle wait inside the 5s clock.
+    points = [center(node(root, "Свет"))] + [vertex(i) for i in (0, 2, 4, 1, 3, 0)] + [confirm, confirm]
+    adb("shell", " && ".join("cmd input tap %d %d" % point for point in points))
+    root = snapshot("formula-early", "Результат виртуальной формулы: Поток · стоимость 7")
+    assert node(root, "Подтвердить формулу").get("enabled") == "false"
+    assert find_all(root, "Эффекты игрока: 1"), "Active player effect missing"
+    time.sleep(5.2)
+    root = snapshot("formula-after-original-deadline", "Результат виртуальной формулы: Поток · стоимость 7")
+    assert node(root, "Подтвердить формулу").get("enabled") == "false"
+    assert find_all(root, "Эффекты игрока: 1"), "Player effect not retained"
+    after_completions = completion_logs()
+    assert after_completions[:len(before_completions)] == before_completions
+    new_completions = after_completions[len(before_completions):]
+    assert len(new_completions) == 1 and "finish mode=early recognized=true" in new_completions[0], new_completions
+    (output / "formula-completion-evidence.txt").write_text("\n".join(after_completions) + "\n", encoding="utf-8")
+    print("PASS: real early confirmation, repeat tap and original deadline do not replay, active player effect displayed.", flush=True)
     tap(root, "Меню")
     snapshot(expected=BOOK)
     print("PASS: original player HUD, exact 8 physical pixels, right medallion gap, resource numbers and menu return.", flush=True)

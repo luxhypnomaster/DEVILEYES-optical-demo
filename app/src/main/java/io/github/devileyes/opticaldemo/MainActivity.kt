@@ -207,6 +207,11 @@ class MainActivity : ComponentActivity() {
         seal.resultColor = if (spell != null) 0xffe0c782.toInt() else 0xffa38c86.toInt()
         seal.refresh()
         renderHud()
+        // Diagnostic evidence only, after the one-shot transaction has completed.
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            val mode = if (early) "early" else "deadline"
+            android.util.Log.d("DEVILEYES-Formula", "finish mode=$mode recognized=${spell != null}")
+        }
         return true
     }
 

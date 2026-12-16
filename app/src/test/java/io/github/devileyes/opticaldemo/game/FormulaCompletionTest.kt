@@ -63,6 +63,35 @@ class FormulaCompletionTest {
         assertNull(FormulaCompletion.take(clock, draft, 13001, false))
     }
 
+    @Test fun actualSessionReceivesOneApplicationAndSameCostForEarlyOrDeadline() {
+        fun run(early: Boolean): GameWorld {
+            val session = VirtualSession()
+            val clock = PuzzleClock()
+            val draft = completeDraft()
+            val ledger = CastManaLedger()
+            val initial = session.world.player.manaHalf.current
+            session.setPlayerMana(ledger.pay(session.world.player.manaHalf, 4))
+            repeat(5) { session.setPlayerMana(ledger.pay(session.world.player.manaHalf, 2)) }
+            clock.start(100)
+            fun finish(now: Long, earlyRequest: Boolean): Boolean {
+                val completion = FormulaCompletion.take(clock, draft, now, earlyRequest) ?: return false
+                session.setPlayerMana(ledger.settle(session.world.player.manaHalf, completion.spell != null))
+                completion.spell?.let { session.apply(it.id) }
+                return true
+            }
+            assertTrue(finish(if (early) 900 else 5100, early))
+            val committed = session.world
+            assertEquals(initial - 14, committed.player.manaHalf.current)
+            assertEquals(5, committed.player.shield.current)
+            assertEquals(0, ledger.spentHalf)
+            assertFalse(finish(5101, true))
+            assertFalse(finish(5200, false))
+            assertEquals(committed, session.world)
+            return committed
+        }
+        assertEquals(run(true), run(false))
+    }
+
     @Test fun unfinishedSecondContourCannotConfirm() {
         val clock = PuzzleClock()
         val draft = completeDraft()
