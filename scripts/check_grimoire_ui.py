@@ -25,6 +25,19 @@ def main():
     if len(sys.argv) != 3:
         raise SystemExit("usage: check_grimoire_ui.py APK OUTPUT_DIR")
     apk, output = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+    # Text-only terminology guard: do not rename internal mana identifiers or assets.
+    source = pathlib.Path(__file__).resolve().parents[1] / "app" / "src" / "main"
+    activity = (source / "java/io/github/devileyes/opticaldemo/MainActivity.kt").read_text(encoding="utf-8")
+    assert 'addBar("Прана", values?.manaHalf' in activity
+    assert ' · Прана: ' in activity
+    resources = ET.parse(source / "res/values/strings.xml").getroot()
+    resource_label = resources.find("string[@name='game_resources']")
+    assert resource_label is not None and "Прана %3$d/%4$d" in resource_label.text
+    for folder in ("java", "res"):
+        for path in (source / folder).rglob("*"):
+            if path.suffix in (".kt", ".java", ".xml"):
+                assert not re.search(r"\bмана\b", path.read_text(encoding="utf-8"), re.IGNORECASE), str(path)
+    print("PASS: Prana terminology source labels; internal mana identifiers retained.", flush=True)
     output.mkdir(parents=True, exist_ok=True)
     # Check the resource actually packaged into the diagnostic APK, not only
     # the reconstructed source. Android must receive the original PNG bytes.

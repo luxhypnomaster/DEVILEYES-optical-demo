@@ -787,7 +787,7 @@ class MainActivity : ComponentActivity() {
         }
         addBar("Здоровье", values?.health, 0xffb83c3c.toInt())
         addBar("Щит", values?.shield, 0xffd6a74f.toInt())
-        addBar("Мана", values?.manaHalf, 0xff70b9d2.toInt(), true)
+        addBar("Прана", values?.manaHalf, 0xff70b9d2.toInt(), true)
     }
 
     private fun renderEffectRows(effects: List<ActiveEffectStatus>) {
@@ -868,7 +868,7 @@ class MainActivity : ComponentActivity() {
         val creature = world.selected?.resources
         val message = when(id) {
             "bestiary" -> "Бестиарий\nРысьминог — вымышленное игровое существо.\nHP: "+(creature?.health?.current ?: 20)+
-                " · Щит: "+(creature?.shield?.current ?: 10)+" · Мана: "+((creature?.manaHalf?.current ?: 200)/2)
+                " · Щит: "+(creature?.shield?.current ?: 10)+" · Прана: "+((creature?.manaHalf?.current ?: 200)/2)
             "audio" -> "Звук и вибрация"
             else -> "Настройки MVP-01"
         }
