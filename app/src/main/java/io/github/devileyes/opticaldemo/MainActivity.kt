@@ -210,7 +210,14 @@ class MainActivity : ComponentActivity() {
         // Diagnostic evidence only, after the one-shot transaction has completed.
         if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             val mode = if (early) "early" else "deadline"
-            android.util.Log.d("DEVILEYES-Formula", "finish mode=$mode recognized=${spell != null}")
+            // Read the already rendered HUD synchronously; UIAutomator can wait
+            // until a live countdown has expired before reporting idle.
+            val hudEffects = playerEffects.contentDescription.toString()
+            val active = session.playerEffects.joinToString(",") { "${it.spellId}:${it.remainingMillis}" }
+            android.util.Log.d("DEVILEYES-Formula", "finish mode=$mode recognized=${spell != null}" +
+                " spell=${spell?.id} active=$active hud=$hudEffects" +
+                " enabled=${confirmFormulaButton.isEnabled} ledger=${castMana.spentHalf}" +
+                " manaHalf=${world.player.manaHalf.current}")
         }
         return true
     }

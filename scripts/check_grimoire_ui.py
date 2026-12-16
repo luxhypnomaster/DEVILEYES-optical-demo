@@ -429,19 +429,29 @@ def main():
     # Single shell round trip avoids uiautomator's idle wait inside the 5s clock.
     points = [center(node(root, "Свет"))] + [vertex(i) for i in (0, 2, 4, 1, 3, 0)] + [confirm, confirm]
     adb("shell", " && ".join("cmd input tap %d %d" % point for point in points))
-    root = snapshot("formula-early", "Результат виртуальной формулы: Поток · стоимость 7")
-    assert node(root, "Подтвердить формулу").get("enabled") == "false"
-    assert find_all(root, "Эффекты игрока: 1"), "Active player effect missing"
+    # Do not request UIAutomator idle while the effect countdown is changing.
+    # Capture actual pixels immediately, and use the post-commit debug record
+    # (including the real rendered HUD contentDescription) for transient state.
+    (output / "formula-early-immediate.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+    immediate = completion_logs()
+    (output / "formula-completion-immediate.txt").write_text("\n".join(immediate) + "\n", encoding="utf-8")
+    assert immediate[:len(before_completions)] == before_completions
+    new = immediate[len(before_completions):]
+    assert len(new) == 1, new
+    record = new[0]
+    assert "finish mode=early recognized=true spell=FLOW" in record, record
+    assert "active=FLOW:30000" in record, record
+    assert "hud=Эффекты игрока: 1" in record, record
+    assert "enabled=false ledger=0" in record, record
     time.sleep(5.2)
+    after_completions = completion_logs()
+    (output / "formula-completion-evidence.txt").write_text("\n".join(after_completions) + "\n", encoding="utf-8")
+    assert after_completions == immediate, after_completions
+    # Late hierarchy is only a stable-result check; an expired effect is valid.
     root = snapshot("formula-after-original-deadline", "Результат виртуальной формулы: Поток · стоимость 7")
     assert node(root, "Подтвердить формулу").get("enabled") == "false"
-    assert find_all(root, "Эффекты игрока: 1"), "Player effect not retained"
-    after_completions = completion_logs()
-    assert after_completions[:len(before_completions)] == before_completions
-    new_completions = after_completions[len(before_completions):]
-    assert len(new_completions) == 1 and "finish mode=early recognized=true" in new_completions[0], new_completions
-    (output / "formula-completion-evidence.txt").write_text("\n".join(after_completions) + "\n", encoding="utf-8")
-    print("PASS: real early confirmation, repeat tap and original deadline do not replay, active player effect displayed.", flush=True)
+    assert completion_logs() == immediate
+    print("PASS: real early confirmation, committed active effect and HUD readout, repeat tap and original deadline do not replay.", flush=True)
     tap(root, "Меню")
     snapshot(expected=BOOK)
     print("PASS: original player HUD, exact 8 physical pixels, right medallion gap, resource numbers and menu return.", flush=True)
