@@ -1,0 +1,307 @@
+{
+  "format_version": 1,
+  "asset": "Рысьминог",
+  "status": "REVIEW",
+  "frame_size_px": [
+    640,
+    360
+  ],
+  "pivot_px": [
+    320,
+    225
+  ],
+  "pivot_normalized": [
+    0.5,
+    0.625
+  ],
+  "frame_index_base": 0,
+  "alpha": "straight RGBA, estimated chroma matte, not original alpha",
+  "notes": [
+    "Source canvas preserved, no per-frame resizing or translation. Proposed common pivot inherited from WP-04, not validated in application. Source clipping cannot be restored. Standalone virtual game graphics only."
+  ],
+  "clips": {
+    "12_melee_attack": {
+      "source_file": "12_MELEE_ATTACK_4342.gif",
+      "source_sha256": "aad7748601dc3b7ce20b7e9418d669aa507a5f5d15e88c5166a4946e17ccfd07",
+      "source_url": "https://drive.google.com/file/d/18RGXzdLie1v2_G-wRPAM9J2YbQHfYMEm/view",
+      "source_loop": 0,
+      "source_transparency": false,
+      "source_size": [
+        640,
+        360
+      ],
+      "frame_size": [
+        640,
+        360
+      ],
+      "frame_count": 30,
+      "durations_ms": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "duration_ms": 3000,
+      "playback": "once",
+      "pivot_px": [
+        320,
+        225
+      ],
+      "registration_scale_xy_offset": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "frame_path_pattern": "frames/12_melee_attack/%03d.png",
+      "frame_file_sha256": [
+        "87504c7c7cd563bae12546e79e9bed72fc39a6c40337011271a790dd56978f13",
+        "6d7a2a0799d6f542cec581063615a78654c833b50a77ac7ccd9b8903007e0bf5",
+        "70e4e79c80a2fade24932a9b2364af528b1be60eac24118ac1fe5c21bc8d38fe",
+        "bd804bc61b833bffb64a4db756b28c8e123aaa4e7554fc83c6b0a0140b90ad60",
+        "fe41dbb6fdb2e53c1e8de714de13eef2e398daa1d76776dffeb2b345af9efa10",
+        "a86db48b796996a5871e579a7cc7ba1d19583a5e44fae6764e1b240997aa60e1",
+        "e7f394d5ac2936472509da03b3770c45a8dedd644264a3a406ce70dfb7c5754d",
+        "8b4b0d053d104529a27a340732db84ef92ff80cc20c82f658af5c5066740edc6",
+        "63e46e4d64310917b9062df5c7a04ad3bb62a4b5ab916f518241a9f16e2bd94d",
+        "3db56782244401c79ad416cfda04003d8ef7b8d35ecd26dda2566f5835576dbe",
+        "aff18eb2cec284f43c982f3586c9c7e4c0374cd6d1664966d274019941157fc5",
+        "59cda9bdbf68be334bbe65ddc2348ea273be65465654700a18960dca12382e79",
+        "81b6bce15fc235d0c2c141612c4f39eafa1b877b6eabb1b88ca554f346e8c8e4",
+        "2c901cfdcdb6295741eb362d694ce1ea0d6dc3ab95de8333e15e342010ad9602",
+        "13d11c5dcd9eeb515bdb744dd2bf1abf30baba0df30c563ddd0f2b2573695bef",
+        "1e35c6cfa0f029734b8a5d1847228fb0a082393c8c29e360f49373169ed7d857",
+        "bd2b6595c44a5b072c542cf4e3cf0dd3eeae7efbee09efc4d8425542d5d9164c",
+        "41921368f8f918a6a640afade1002314c34362e76d0fd731a5c49dc988d2d0d9",
+        "1aa1dea2ae3028e9ba484b87826efdf47b15f741fc584d58cce0182fc3f61545",
+        "f22b12487b0435766f4a86f96642627224d1033dbb0af6012ec69765013045ae",
+        "8c3cbe6eaca72af504c9ef3dddf18f8addf050238a0c18935f419e93c627d930",
+        "2e66e7493dd76b3f22eb0b1ae6bf17dc9ab2b2f2cd0e37b45ef5654cf9435aef",
+        "f9dc1e858a3bfa216ed0b8db916f892eb78eb55f8f6a5c17ded81b2b0526de38",
+        "29a499390f3caa2cc5e8ed2e21cb1fb8ad228a8b33d41d6e38b3729c852bf338",
+        "31bd317adce396431c36184c46d2ce7d21fd32448c4fdc7fc2cfdff3602abe1c",
+        "c90e0fa3992e7f9a036e5bf96f78184b8e9129bdda4ce4c9bb3561b55f406a98",
+        "fe18f05e94820c77b941d2e09994826837d9c298a4fb74ea0f168dc938a8a988",
+        "0fc179e537e5c1f8252e2a0916684ce18024e84fa6625d62da91729f6ec9cae4",
+        "b51edc7507256f51618c67051d068059c16f089cd60804e75e1d6b06ee01934d",
+        "1ecafd0669e678746e42eb397c04f32629f0eefd7c8a44c5f2c2d0954e00fbe2"
+      ],
+      "alpha_bbox": [
+        [
+          143,
+          29,
+          481,
+          335
+        ],
+        [
+          143,
+          29,
+          481,
+          335
+        ],
+        [
+          143,
+          29,
+          481,
+          335
+        ],
+        [
+          143,
+          30,
+          481,
+          335
+        ],
+        [
+          143,
+          31,
+          481,
+          335
+        ],
+        [
+          143,
+          31,
+          482,
+          335
+        ],
+        [
+          142,
+          32,
+          482,
+          332
+        ],
+        [
+          142,
+          33,
+          483,
+          326
+        ],
+        [
+          141,
+          36,
+          485,
+          315
+        ],
+        [
+          140,
+          38,
+          486,
+          305
+        ],
+        [
+          138,
+          42,
+          488,
+          299
+        ],
+        [
+          135,
+          46,
+          492,
+          302
+        ],
+        [
+          132,
+          49,
+          495,
+          304
+        ],
+        [
+          128,
+          48,
+          498,
+          306
+        ],
+        [
+          125,
+          15,
+          499,
+          307
+        ],
+        [
+          123,
+          32,
+          500,
+          307
+        ],
+        [
+          122,
+          59,
+          500,
+          334
+        ],
+        [
+          122,
+          60,
+          500,
+          360
+        ],
+        [
+          125,
+          57,
+          500,
+          360
+        ],
+        [
+          128,
+          54,
+          498,
+          360
+        ],
+        [
+          132,
+          50,
+          495,
+          360
+        ],
+        [
+          137,
+          45,
+          490,
+          360
+        ],
+        [
+          139,
+          41,
+          487,
+          360
+        ],
+        [
+          141,
+          36,
+          484,
+          351
+        ],
+        [
+          142,
+          34,
+          483,
+          343
+        ],
+        [
+          142,
+          31,
+          482,
+          338
+        ],
+        [
+          142,
+          30,
+          482,
+          336
+        ],
+        [
+          143,
+          29,
+          482,
+          337
+        ],
+        [
+          143,
+          26,
+          482,
+          337
+        ],
+        [
+          143,
+          25,
+          482,
+          337
+        ]
+      ],
+      "edge_touch_frames": [
+        17,
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "import_status": "REVIEW: not Android-tested"
+    }
+  }
+}

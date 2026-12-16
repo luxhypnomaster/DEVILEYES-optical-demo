@@ -1,396 +1,995 @@
 package io.github.devileyes.opticaldemo
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Path
+import android.view.Gravity
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.HorizontalScrollView
+import io.github.devileyes.opticaldemo.game.Pool
+import io.github.devileyes.opticaldemo.game.CastManaLedger
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
+import androidx.activity.OnBackPressedCallback
+import io.github.devileyes.opticaldemo.game.PuzzleClock
+import io.github.devileyes.opticaldemo.game.FormulaCompletion
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
-import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.lifecycle.Lifecycle
-import java.util.concurrent.Executors
+import io.github.devileyes.opticaldemo.game.FormulaPreview
+import io.github.devileyes.opticaldemo.game.VirtualSession
+import io.github.devileyes.opticaldemo.game.SceneSnapshot
+import io.github.devileyes.opticaldemo.game.Principle
+import io.github.devileyes.opticaldemo.game.CharacterProfile
 
 class MainActivity : ComponentActivity() {
-    private val analysisExecutor = Executors.newSingleThreadExecutor()
-    private val handler = Handler(Looper.getMainLooper())
-    private val uiExecutor by lazy { ContextCompat.getMainExecutor(this) }
+    private var session = VirtualSession()
+    private lateinit var audio: GameAudio
+    private val characterStore by lazy { CharacterProfileStore(this) }
+    private var profileReadable = true
+    private var profileSaved = true
+    private val world get() = session.world
 
-    private lateinit var previewView: PreviewView
-    private lateinit var overlay: ButtonOverlay
-    private lateinit var status: TextView
-    private lateinit var flashStatus: TextView
-    private lateinit var action: Button
-
-    private var provider: ProcessCameraProvider? = null
-    private var camera: Camera? = null
-    private var preview: Preview? = null
-    private var analysis: ImageAnalysis? = null
-    private var foreground = false
-    private var streaming = false
-    private var unavailable = false
-    private var cameraError = false
-    private var flashError: Int? = null
-    private var askedForPermission = false
-    private var active = false
-    private var calibrated = false
-    private var confirmed = false
-    private var session = 0
-
-    private val finishPulse = Runnable {
-        confirmed = false
-        turnOffTorch(reportFailure = true)
-        render()
+    private fun saveProfile(profile: CharacterProfile) {
+        if (!profileReadable) return
+        val wasSaved = profileSaved
+        profileSaved = runCatching { characterStore.save(profile) }.getOrDefault(false)
+        if (!profileSaved && wasSaved)
+            android.widget.Toast.makeText(this, "Не удалось сохранить профиль", android.widget.Toast.LENGTH_LONG).show()
     }
 
-    private val requestCamera = registerForActivityResult(
+    private fun profileMessage(): String? = when {
+        !profileReadable -> "Профиль не прочитан. Исходные данные сохранены; запись заблокирована."
+        !profileSaved -> "Профиль не сохранён. Повтор записи при уходе в фон."
+        else -> null
+    }
+    private val castMana = CastManaLedger()
+    private val draft = FormulaPreview()
+    private val clock = PuzzleClock()
+    private val handler = Handler(Looper.getMainLooper())
+    private var gameVisible = false
+    private var sessionStarted = false
+    private var permissionAsked = false
+    private lateinit var gameLayout: LinearLayout
+    private lateinit var menuLayout: FrameLayout
+    private lateinit var artMenu: ArtMenuView
+    private lateinit var grimoire: GrimoireView
+    private lateinit var infoSection: LinearLayout
+    private lateinit var entityCard: EntityPortraitCard
+    private lateinit var playerResourceBars: PlayerResourceBars
+    private val playerAmounts = mutableListOf<TextView>()
+    private lateinit var entityMiniBars: EntityMiniBars
+    private lateinit var entityEffects: HudEffectBadges
+    private lateinit var playerEffects: HudEffectBadges
+    private var sessionAnchorMs: Long? = null
+    private var feedbackEpoch = 0L
+    private var displayedHud: PresentationFrame.Hud? = null
+    private val feedbackPreferences by lazy { getSharedPreferences("interface_feedback", MODE_PRIVATE) }
+    private var hapticsEnabled: Boolean
+        get() = feedbackPreferences.getBoolean("haptics", true)
+        set(value) { feedbackPreferences.edit().putBoolean("haptics", value).apply() }
+    private var screenEffectEnabled: Boolean
+        get() = feedbackPreferences.getBoolean("screen_effect", true)
+        set(value) { feedbackPreferences.edit().putBoolean("screen_effect", value).apply() }
+    private fun acknowledge(event: InterfaceEvent) {
+        InterfaceFeedback.emit(seal, event, hapticsEnabled, gameVisible && foreground)
+    }
+    private fun acknowledgePlayerDamage() {
+        val epoch = feedbackEpoch
+        acknowledge(InterfaceEvent.PLAYER_DAMAGE)
+        // Standard UI feedback, subject to existing settings and visibility.
+        // Never actuate an external device or continue feedback in a menu.
+        handler.postDelayed({
+            if (epoch == feedbackEpoch) acknowledge(InterfaceEvent.PLAYER_DAMAGE)
+        }, 120L)
+    }
+
+    private fun completeDefeatedSession() {
+        sessionAnchorMs = null
+        sessionStarted = false
+        feedbackEpoch++
+        clock.clear()
+        castMana.settle(world.player.manaHalf, true)
+        draft.clear()
+        seal.clearTrace()
+        seal.refresh()
+        centralVfx.resetSession()
+        resourceTint.stopEffects()
+        updateCastRing()
+        if (gameVisible) showMenu()
+        else artMenu.updateSession(false)
+    }
+
+    private fun capturePresentation(): PresentationFrame =
+        PresentationFrame(world, session.scene, HudReadout.effects(session.playerEffects), session.playerDamageEvents)
+
+    private fun renderSceneArtwork(snapshot: SceneSnapshot = session.scene) {
+        val portrait = plasmaPortrait.renderScene(snapshot, rysminogScene, foreground && gameVisible)
+        rysminogScene.renderScene(snapshot, portrait)
+    }
+    private fun syncAudioContext(snapshot: SceneSnapshot = session.scene) {
+        if (::audio.isInitialized) audio.context(AudioRules.context(gameVisible, snapshot.phase))
+    }
+
+    /** One presentation dispatch for each committed transition, never from a redraw. */
+    private fun publishPresentation(before: PresentationFrame,
+                                    action: PresentationAction = PresentationAction.Update,
+                                    afterPayment: PresentationFrame = before) {
+        val after = capturePresentation()
+        val visible = gameVisible && foreground
+        val plan = PresentationSync.plan(before, after, action, afterPayment, visible)
+        renderHud(after)
+        syncAudioContext(after.scene)
+        if (!session.playerDefeated) renderSceneArtwork(after.scene)
+        if (visible) {
+            plan.sounds.forEach(audio::event)
+            if (plan.playerDamage) acknowledgePlayerDamage()
+            plan.feedback?.let(::acknowledge)
+            if (screenEffectEnabled) plan.cue?.let(resourceTint::showCue)
+        }
+    }
+
+    private fun advanceSession(now: Long) {
+        val anchor = sessionAnchorMs ?: return
+        val before = capturePresentation()
+        session.advance((now - anchor).coerceAtLeast(0L), clock.active)
+        sessionAnchorMs = now
+        publishPresentation(before)
+        if (session.playerDefeated) completeDefeatedSession()
+    }
+    private val regenTick = object : Runnable {
+        override fun run() {
+            if (!foreground || !gameVisible) return
+            advanceSession(SystemClock.elapsedRealtime())
+            if (foreground && gameVisible && !session.playerDefeated)
+                handler.postDelayed(this, 50L)
+        }
+    }
+    private fun startManaRegen() {
+        handler.removeCallbacks(regenTick)
+        if (!foreground || !gameVisible) return
+        val now = SystemClock.elapsedRealtime()
+        session.resume()
+        sessionAnchorMs = now
+        resourceTint.resumeEffects(now)
+        centralVfx.resumePlayback(now)
+        renderSceneArtwork()
+        handler.post(regenTick)
+    }
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!foreground || !gameVisible || !clock.active) return
+            val now = SystemClock.elapsedRealtime()
+            advanceSession(now)
+            if (!gameVisible || !clock.active || session.playerDefeated) return
+            if (!finishFormula(now, early = false)) {
+                updateCastRing()
+                handler.postDelayed(this, 16L)
+            }
+        }
+    }
+
+    /** The existing deadline and a deliberate local screen tap consume the same clock. */
+    private fun finishFormula(now: Long, early: Boolean): Boolean {
+        if (!gameVisible || !foreground || session.playerDefeated) return false
+        val completion = FormulaCompletion.take(clock, draft, now, early) ?: return false
+        handler.removeCallbacks(tick)
+        val spell = completion.spell
+        formula.text = if (spell != null) getString(R.string.game_formula_found, spell.displayName, spell.manaCost) else getString(R.string.game_formula_unknown)
+        val before = capturePresentation()
+        session.setPlayerMana(castMana.settle(world.player.manaHalf, spell != null))
+        val afterPayment = capturePresentation()
+        if (spell != null) session.apply(spell.id)
+        publishPresentation(before, PresentationAction.Formula(spell?.id), afterPayment)
+        centralVfx.finishAttempt(spell != null, now)
+        draft.clear()
+        seal.clearTrace()
+        updateCastRing()
+        seal.resultColor = if (spell != null) 0xffe0c782.toInt() else 0xffa38c86.toInt()
+        seal.refresh()
+        renderHud()
+        // Diagnostic evidence only, after the one-shot transaction has completed.
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            val mode = if (early) "early" else "deadline"
+            // Read the already rendered HUD synchronously; UIAutomator can wait
+            // until a live countdown has expired before reporting idle.
+            val hudEffects = playerEffects.contentDescription.toString()
+            val active = session.playerEffects.joinToString(",") { "${it.spellId}:${it.remainingMillis}" }
+            android.util.Log.d("DEVILEYES-Formula", "finish mode=$mode recognized=${spell != null}" +
+                " spell=${spell?.id} active=$active hud=$hudEffects" +
+                " enabled=${canConfirmFormula()} ledger=${castMana.spentHalf}" +
+                " manaHalf=${world.player.manaHalf.current}")
+        }
+        return true
+    }
+
+    private fun canConfirmFormula(now: Long = SystemClock.elapsedRealtime()): Boolean =
+        gameVisible && foreground && !session.playerDefeated &&
+            FormulaCompletion.canConfirm(clock, draft, now)
+
+    private lateinit var previewView: PreviewView
+    private lateinit var rysminogScene: RysminogSceneView
+    private lateinit var seal: SealHud
+    private lateinit var castRing: CastRingView
+    private lateinit var resourceTint: ResourceTintView
+    private lateinit var centralVfx: CentralVfxView
+    private lateinit var plasmaPortrait: PlasmaPortraitView
+    private lateinit var formula: TextView
+    private lateinit var cameraStatus: TextView
+    private lateinit var cameraButton: Button
+    private lateinit var lampButton: Button
+    private var provider: ProcessCameraProvider? = null
+    private var preview: Preview? = null
+    private var camera: Camera? = null
+    private var foreground = false
+    private var cameraWanted = false
+    private var loading = false
+    private var lampPending = false
+
+    private val cameraPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        askedForPermission = true
-        getPreferences(MODE_PRIVATE).edit().putBoolean("askedForCamera", true).apply()
-        if (granted) connectCamera()
-        render()
+        cameraWanted = granted && gameVisible
+        cameraStatus.setText(if (granted) R.string.game_camera_starting else R.string.game_camera_denied)
+        if (granted) connectPreview()
+        renderDeviceControls()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val bars = SystemBarStyle.dark(Color.rgb(14, 20, 24))
-        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
-        askedForPermission = getPreferences(MODE_PRIVATE).getBoolean("askedForCamera", false)
-        createScreen()
-        previewView.previewStreamState.observe(this) { state ->
-            streaming = camera != null && state == PreviewView.StreamState.STREAMING
-            if (streaming) cameraError = false
-            if (!streaming && active) stopDemo()
-            render()
+        val profile = runCatching { characterStore.load() }.getOrElse {
+            profileReadable = false
+            profileSaved = false
+            CharacterProfile()
         }
-        previewView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> connectCamera() }
-        render()
+        session = VirtualSession(profile, ::saveProfile)
+        audio = GameAudio(this, { if (::grimoire.isInitialized) grimoire.stopFeedback() })
+        buildScreen()
+        if (!profileReadable)
+            android.widget.Toast.makeText(this, "Не удалось прочитать профиль", android.widget.Toast.LENGTH_LONG).show()
+        renderGame()
+        renderDeviceControls()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (gameVisible || grimoire.visibility == View.VISIBLE || infoSection.visibility == View.VISIBLE) showMenu() else finish()
+            }
+        })
     }
 
     override fun onResume() {
         super.onResume()
         foreground = true
-        connectCamera()
-        render()
+        audio.resume(AudioRules.context(gameVisible, session.scene.phase))
+        if (gameVisible) {
+            rysminogScene.resumePlayback()
+            startManaRegen()
+            clock.resume(SystemClock.elapsedRealtime())
+            handler.removeCallbacks(tick)
+            handler.post(tick)
+            connectPreview()
+        }
+        renderDeviceControls()
     }
 
     override fun onPause() {
+        if (::audio.isInitialized) audio.pause()
+        if (::grimoire.isInitialized) grimoire.stopFeedback()
+        rysminogScene.pausePlayback()
         foreground = false
-        stopDemo()
+        pausePuzzle()
+        releasePreview()
+        cameraStatus.setText(R.string.game_camera_off)
+        renderDeviceControls()
+        if (profileReadable && !profileSaved) saveProfile(session.profile)
         super.onPause()
     }
 
-    override fun onStop() {
-        releaseCamera()
-        super.onStop()
-    }
-
     override fun onDestroy() {
-        analysisExecutor.shutdown()
+        if (::audio.isInitialized) audio.close()
+        if (::grimoire.isInitialized) grimoire.dispose()
+        rysminogScene.dispose()
+        plasmaPortrait.dispose()
         super.onDestroy()
     }
 
-    private fun connectCamera() {
-        if (!foreground || !hasCameraPermission() || camera != null ||
-            unavailable || cameraError
-        ) return
-        val viewPort = previewView.viewPort ?: return
-        val cameraProvider = provider
-        if (cameraProvider == null) {
-            loadCameraProvider()
+    override fun onStop() {
+        releasePreview()
+        super.onStop()
+    }
+
+    private fun hasPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    private fun togglePreview() {
+        if (!foreground || !gameVisible) return
+        if (cameraWanted) {
+            cameraWanted = false
+            releasePreview()
+            cameraStatus.setText(R.string.game_camera_off)
+        } else if (!hasPermission()) {
+            permissionAsked = true
+            cameraPermission.launch(Manifest.permission.CAMERA)
+        } else {
+            cameraWanted = true
+            connectPreview()
+        }
+        renderDeviceControls()
+    }
+
+    private fun connectPreview() {
+        if (!foreground || !gameVisible || !cameraWanted || !hasPermission() || camera != null) return
+        val p = provider
+        if (p == null) {
+            if (loading) return
+            loading = true
+            cameraStatus.setText(R.string.game_camera_starting)
+            val future = ProcessCameraProvider.getInstance(this)
+            future.addListener({
+                loading = false
+                if (isDestroyed) return@addListener
+                try {
+                    provider = future.get()
+                    connectPreview()
+                } catch (_: Exception) {
+                    failPreview()
+                }
+            }, ContextCompat.getMainExecutor(this))
             return
         }
-
-        val selector = CameraSelector.DEFAULT_BACK_CAMERA
         try {
-            if (!cameraProvider.hasCamera(selector)) {
-                unavailable = true
-                render()
+            val selector = CameraSelector.DEFAULT_BACK_CAMERA
+            if (!p.hasCamera(selector)) {
+                failPreview()
                 return
             }
-            val preview = Preview.Builder().build().apply {
-                setSurfaceProvider(previewView.surfaceProvider)
+            val newPreview = Preview.Builder().build()
+            newPreview.setSurfaceProvider(previewView.surfaceProvider)
+            preview = newPreview
+            val bound = p.bindToLifecycle(this, selector, newPreview)
+            camera = bound
+            bound.cameraInfo.cameraState.observe(this) { state ->
+                if (camera === bound && state.error != null) failPreview()
             }
-            val imageAnalysis = ImageAnalysis.Builder()
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .build()
-            val useCases = UseCaseGroup.Builder()
-                .setViewPort(viewPort)
-                .addUseCase(preview)
-                .addUseCase(imageAnalysis)
-                .build()
-            this.preview = preview
-            analysis = imageAnalysis
-            val boundCamera = cameraProvider.bindToLifecycle(this, selector, useCases)
-            camera = boundCamera
-            boundCamera.cameraInfo.cameraState.observe(this) { state ->
-                if (camera === boundCamera && state.error != null) {
-                    cameraError = true
-                    streaming = false
-                    stopDemo()
-                }
+            bound.cameraInfo.torchState.observe(this) { renderDeviceControls() }
+            if (camera === bound) {
+                previewView.visibility = View.VISIBLE
+                cameraStatus.setText(R.string.game_camera_on)
             }
         } catch (_: Exception) {
-            cameraError = true
-            releaseCamera()
+            failPreview()
         }
-        render()
+        renderDeviceControls()
     }
 
-    private var loadingProvider = false
-
-    private fun loadCameraProvider() {
-        if (loadingProvider) return
-        loadingProvider = true
-        val request = ProcessCameraProvider.getInstance(this)
-        request.addListener({
-            loadingProvider = false
-            if (lifecycle.currentState == Lifecycle.State.DESTROYED) return@addListener
-            try {
-                provider = request.get()
-                connectCamera()
-            } catch (_: Exception) {
-                cameraError = true
-            }
-            render()
-        }, uiExecutor)
-    }
-
-    private fun releaseCamera() {
-        stopDemo(reportTorchFailure = false)
-        camera?.cameraInfo?.cameraState?.removeObservers(this)
-        camera = null
-        streaming = false
-        provider?.unbind(*listOfNotNull(preview, analysis).toTypedArray())
-        preview = null
-        analysis = null
-        render()
-    }
-
-    private fun onAction() {
-        when {
-            !hasCameraPermission() && permissionRequiresSettings() -> {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            }
-            !hasCameraPermission() -> requestCamera.launch(Manifest.permission.CAMERA)
-            cameraError -> {
-                releaseCamera()
-                cameraError = false
-                flashError = null
-                connectCamera()
-            }
-            active -> stopDemo()
-            streaming -> startDemo()
-        }
-    }
-
-    private fun startDemo() {
-        val imageAnalysis = analysis ?: return
-        if (!foreground) return
-        active = true
-        calibrated = false
-        val currentSession = ++session
-        imageAnalysis.setAnalyzer(analysisExecutor, LuminanceAnalyzer { result ->
-            runOnUiThread {
-                if (active && foreground && session == currentSession) {
-                    calibrated = true
-                    if (result == OpticalButtonDetector.Result.ACTIVATED) activateButton()
-                    render()
+    // Only the explicit, independent flashlight button invokes this method.
+    private fun toggleLamp() {
+        val bound = camera ?: return
+        if (!foreground || !gameVisible || !bound.cameraInfo.hasFlashUnit() || lampPending) return
+        val next = bound.cameraInfo.torchState.value != androidx.camera.core.TorchState.ON
+        lampPending = true
+        renderDeviceControls()
+        try {
+            val future = bound.cameraControl.enableTorch(next)
+            future.addListener({
+                if (camera !== bound) return@addListener
+                lampPending = false
+                try {
+                    future.get()
+                } catch (_: Exception) {
+                    failPreview()
                 }
-            }
-        })
-        render()
+                renderDeviceControls()
+            }, ContextCompat.getMainExecutor(this))
+        } catch (_: Exception) {
+            failPreview()
+        }
     }
 
-    private fun stopDemo(reportTorchFailure: Boolean = true) {
-        ++session
-        active = false
-        confirmed = false
-        analysis?.clearAnalyzer()
-        handler.removeCallbacks(finishPulse)
-        turnOffTorch(reportTorchFailure)
-        render()
+    private fun releasePreview() {
+        val bound = camera
+        camera = null
+        lampPending = false
+        bound?.cameraInfo?.cameraState?.removeObservers(this)
+        bound?.cameraInfo?.torchState?.removeObservers(this)
+        try {
+            if (bound?.cameraInfo?.hasFlashUnit() == true) bound.cameraControl.enableTorch(false)
+        } catch (_: Exception) {
+            // Unbinding below releases the camera even if a torch request fails.
+        } finally {
+            preview?.let { provider?.unbind(it) }
+            preview = null
+            previewView.visibility = View.INVISIBLE
+        }
     }
 
-    private var torchRequested = false
+    private fun failPreview() {
+        cameraWanted = false
+        releasePreview()
+        cameraStatus.setText(R.string.game_camera_failed)
+        renderDeviceControls()
+    }
 
-    private fun activateButton() {
+    private fun renderDeviceControls() {
+        cameraButton.setText(if (cameraWanted) R.string.game_camera_disable else R.string.game_camera_enable)
+        cameraButton.isEnabled = foreground && gameVisible
+        val bound = camera
+        lampButton.isEnabled = foreground && gameVisible && !lampPending && bound?.cameraInfo?.hasFlashUnit() == true
+        lampButton.setText(if (bound?.cameraInfo?.torchState?.value == androidx.camera.core.TorchState.ON)
+            R.string.game_lamp_disable else R.string.game_lamp_enable)
+    }
+
+    private fun pausePuzzle() {
+        feedbackEpoch++
+        handler.removeCallbacks(regenTick)
         val now = SystemClock.elapsedRealtime()
-        if (now - lastPulseAt < MIN_PULSE_INTERVAL_MS) return
-        lastPulseAt = now
-        confirmed = true
-        handler.postDelayed(finishPulse, PULSE_MS)
-        val currentCamera = camera ?: return
-        if (!currentCamera.cameraInfo.hasFlashUnit() || flashError != null) return
-
-        torchRequested = true
-        val request = currentCamera.cameraControl.enableTorch(true)
-        val currentSession = session
-        request.addListener({
-            if (currentSession != session || camera !== currentCamera || !torchRequested) return@addListener
-            try {
-                request.get()
-            } catch (_: Exception) {
-                flashError = R.string.flash_error
-                turnOffTorch(reportFailure = true)
-                render()
-            }
-        }, uiExecutor)
+        advanceSession(now)
+        session.pause()
+        sessionAnchorMs = null
+        clock.pause(now)
+        handler.removeCallbacks(tick)
+        seal.endStroke()
+        resourceTint.pauseEffects(now)
+        centralVfx.pausePlayback(now)
+        renderSceneArtwork()
+        updateCastRing()
     }
 
-    private fun turnOffTorch(reportFailure: Boolean) {
-        if (!torchRequested) return
-        torchRequested = false
-        val currentCamera = camera ?: return
-        val request = currentCamera.cameraControl.enableTorch(false)
-        if (!reportFailure) return
-        request.addListener({
-            if (camera !== currentCamera || torchRequested) return@addListener
-            try {
-                request.get()
-            } catch (_: Exception) {
-                // Release the camera if its torch no longer accepts requests.
-                releaseCamera()
-                flashError = R.string.flash_off_error
-                cameraError = true
-                render()
-            }
-        }, uiExecutor)
+    private fun showMenu() {
+        if (::grimoire.isInitialized) grimoire.stopFeedback()
+        rysminogScene.pausePlayback()
+        gameVisible = false
+        syncAudioContext()
+        pausePuzzle()
+        releasePreview()
+        gameLayout.visibility = View.GONE
+        menuLayout.visibility = View.VISIBLE
+        artMenu.visibility = View.VISIBLE
+        grimoire.visibility = View.GONE
+        infoSection.visibility = View.GONE
+        artMenu.updateSession(sessionStarted)
+        renderDeviceControls()
     }
 
-    private fun render() {
-        val permission = hasCameraPermission()
-        status.setText(when {
-            !permission && askedForPermission -> R.string.permission_denied
-            !permission -> R.string.permission_needed
-            unavailable -> R.string.camera_unavailable
-            cameraError -> R.string.camera_error
-            !streaming -> R.string.camera_starting
-            confirmed -> R.string.activated
-            active && !calibrated -> R.string.calibrating
-            active -> R.string.active
-            else -> R.string.ready
-        })
-
-        val flashMessage = flashError ?: camera?.let {
-            if (it.cameraInfo.hasFlashUnit()) null else R.string.active_without_flash
+    private fun enterGame() {
+        if (!sessionStarted) {
+            feedbackEpoch++
+            val nextProfile = session.profile.newSession()
+            saveProfile(nextProfile)
+            session = VirtualSession(nextProfile, ::saveProfile)
+            clock.clear()
+            castMana.settle(world.player.manaHalf, true)
+            draft.clear()
+            seal.clearTrace()
+            centralVfx.resetSession()
+            resourceTint.stopEffects()
+            renderGame()
         }
-        flashStatus.visibility = if (flashMessage == null) View.INVISIBLE else View.VISIBLE
-        flashStatus.setText(flashMessage ?: R.string.active_without_flash)
-
-        action.setText(when {
-            !permission && permissionRequiresSettings() -> R.string.open_settings
-            !permission -> R.string.grant_camera
-            cameraError -> R.string.retry_camera
-            active -> R.string.stop_demo
-            else -> R.string.start_demo
-        })
-        action.isEnabled = foreground && (!permission || cameraError || streaming || active)
-        overlay.active = active
-        overlay.confirmed = confirmed
+        sessionStarted = true
+        gameVisible = true
+        syncAudioContext()
+        menuLayout.visibility = View.GONE
+        infoSection.removeAllViews()
+        infoSection.visibility = View.GONE
+        gameLayout.visibility = View.VISIBLE
+        if (foreground) rysminogScene.resumePlayback()
+        startManaRegen()
+        renderHud()
+        clock.resume(SystemClock.elapsedRealtime())
+        handler.removeCallbacks(tick)
+        handler.post(tick)
+        if (hasPermission()) {
+            cameraWanted = true
+            connectPreview()
+        } else if (!permissionAsked) {
+            permissionAsked = true
+            cameraPermission.launch(Manifest.permission.CAMERA)
+        } else cameraStatus.setText(R.string.game_camera_denied)
+        renderDeviceControls()
     }
 
-    private fun hasCameraPermission() =
-        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED
+    private fun beginCast(principle: Principle, now: Long) {
+        centralVfx.beginAttempt()
+        seal.clearTrace()
+        draft.choose(principle)
+        clock.clear()
+        clock.start(now)
+        acknowledge(InterfaceEvent.PRINCIPLE_ACCEPTED)
+        renderGame()
+        handler.removeCallbacks(tick)
+        handler.post(tick)
+    }
 
-    private fun permissionRequiresSettings() =
-        askedForPermission && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
-
-    private fun createScreen() {
-        val background = Color.rgb(14, 20, 24)
-        val text = Color.rgb(240, 246, 245)
-        val secondary = Color.rgb(169, 189, 188)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(background)
+    private fun updateCastRing() {
+        val color = when (draft.principle) {
+            Principle.DEATH -> Color.WHITE
+            Principle.LIGHT -> 0xffffe39b.toInt()
+            Principle.DARKNESS -> 0xff9a70e4.toInt()
+            Principle.LIFE -> 0xff62cf82.toInt()
+            null -> Color.TRANSPARENT
         }
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, windowInsets ->
-            val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
+        val now = SystemClock.elapsedRealtime()
+        castRing.render(clock.active, clock.progress(now), color)
+    }
+
+    private fun renderGame() {
+        renderHud()
+        updateCastRing()
+        seal.refresh()
+        formula.setText(if (clock.active) R.string.game_formula_drawing else R.string.game_formula_help)
+    }
+
+    private fun buildScreen() {
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(13, 20, 29)) }
+        previewView = PreviewView(this).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            visibility = View.INVISIBLE
+            contentDescription = getString(R.string.game_camera_background)
+        }
+        root.addView(previewView, FrameLayout.LayoutParams(-1, -1))
+        resourceTint = ResourceTintView(this)
+        root.addView(resourceTint, FrameLayout.LayoutParams(-1, -1))
+        // Independent, full viewport, presentation-only layer below the existing HUD.
+        plasmaPortrait = PlasmaPortraitView(this)
+        root.addView(plasmaPortrait, FrameLayout.LayoutParams(-1, -1))
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        gameLayout = layout
+        root.addView(layout, FrameLayout.LayoutParams(-1, -1))
+        ViewCompat.setOnApplyWindowInsetsListener(layout) { view, windowInsets ->
+            val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout())
             view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
             windowInsets
         }
-
-        val title = TextView(this).apply {
-            setText(R.string.screen_title)
-            setTextColor(text)
-            textSize = 23f
-            setPadding(dp(20), dp(10), dp(20), dp(12))
-        }
-        root.addView(title)
-
-        val viewfinder = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
-        }
-        previewView = PreviewView(this).apply {
-            scaleType = PreviewView.ScaleType.FILL_CENTER
-            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            contentDescription = getString(R.string.viewfinder_description)
-        }
-        overlay = ButtonOverlay(this)
-        viewfinder.addView(previewView, FrameLayout.LayoutParams(-1, -1))
-        viewfinder.addView(overlay, FrameLayout.LayoutParams(-1, -1))
-        root.addView(viewfinder, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(10))
-        }
-        status = TextView(this).apply {
-            setTextColor(text)
-            textSize = 16f
-            minLines = 3
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
-        flashStatus = TextView(this).apply {
-            setTextColor(secondary)
+        fun label(): TextView = TextView(this).apply {
+            setTextColor(Color.rgb(245, 232, 199))
             textSize = 14f
-            minLines = 2
-            setPadding(0, dp(4), 0, 0)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setBackgroundColor(0xe01a222b.toInt())
         }
-        action = Button(this).apply {
-            minHeight = dp(48)
+        fun control(textRes: Int, action: () -> Unit): Button = Button(this).apply {
+            setText(textRes)
             isAllCaps = false
-            setOnClickListener { onAction() }
+            textSize = 12f
+            setOnClickListener { action() }
         }
-        controls.addView(status)
-        controls.addView(flashStatus)
-        controls.addView(action, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(6)
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(2), dp(4), 0)
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        entityCard = EntityPortraitCard(this, "Рысьминог", "portrait/rysminog.png", "Портрет Рысьминога")
+        val portraits = EntityPortraitStrip(this)
+        portraits.setCards(listOf(entityCard))
+        top.addView(portraits, LinearLayout.LayoutParams(-1, -2))
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), 0)
+        }
+        entityMiniBars = EntityMiniBars(this)
+        statusRow.addView(entityMiniBars, LinearLayout.LayoutParams(dp(48), dp(18)))
+        entityEffects = HudEffectBadges(this, "Эффекты существа", false)
+        val effectScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(entityEffects, FrameLayout.LayoutParams(-2, -1))
+        }
+        statusRow.addView(effectScroll, LinearLayout.LayoutParams(0, dp(26), 1f).apply {
+            leftMargin = dp(6)
         })
-        root.addView(controls)
+        top.addView(statusRow, LinearLayout.LayoutParams(-1, dp(26)))
+        layout.addView(top)
+        // The entire seal is an on-screen puzzle, independent of the preview.
+        seal = SealHud(this, draft, { principle ->
+            if (gameVisible && foreground) {
+                val now = SystemClock.elapsedRealtime()
+                advanceSession(now)
+                if (gameVisible && !session.playerDefeated && !clock.active && castMana.canPay(world.player.manaHalf, 4)) {
+                    setPlayerMana(castMana.pay(world.player.manaHalf, 4))
+                    beginCast(principle, now)
+                } else if (gameVisible && !session.playerDefeated && clock.active && clock.progress(now) < 1f && draft.principle != principle) {
+                    if (!draft.hasActivatedElement) {
+                        castMana.restartPrinciple(world.player.manaHalf)?.let {
+                            setPlayerMana(it)
+                            beginCast(principle, now)
+                        }
+                    } else {
+                        // MVP-01 remains single-principle. No new billing rule for this invalid change.
+                        draft.invalidateFormula()
+                        seal.refresh()
+                    }
+                }
+            }
+        }, elementInput@{ element ->
+            val now = SystemClock.elapsedRealtime()
+            var accepted = false
+            if (clock.active && gameVisible && foreground && clock.progress(now) < 1f) {
+                advanceSession(now)
+                if (!gameVisible || session.playerDefeated || !clock.active) return@elementInput false
+                if (draft.isClosure(element)) {
+                    accepted = draft.add(element)
+                } else if (draft.canAddPaidElement(element)) {
+                    if (castMana.canPay(world.player.manaHalf, 2) && draft.add(element)) {
+                        setPlayerMana(castMana.pay(world.player.manaHalf, 2))
+                        accepted = true
+                    }
+                } else {
+                    draft.add(element)
+                }
+                if (accepted) acknowledge(InterfaceEvent.ELEMENT_ACCEPTED)
+                seal.refresh()
+                if (accepted && (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                    android.util.Log.d("DEVILEYES-Formula", "visit element=$element ready=${canConfirmFormula()}")
+                }
+            }
+            accepted
+        })
+        // Local virtual UI only; query current formula readiness at each tap boundary.
+        seal.canConfirmTap = { canConfirmFormula() }
+        seal.onConfirmTap = {
+            val now = SystemClock.elapsedRealtime()
+            advanceSession(now)
+            canConfirmFormula(now) && finishFormula(now, early = true)
+        }
+        seal.canCenterTap = {
+            gameVisible && foreground && session.canAbsorb
+        }
+        seal.onCenterTap = {
+            advanceSession(SystemClock.elapsedRealtime())
+            val before = capturePresentation()
+            val absorbed = gameVisible && foreground && session.tryAbsorb()
+            if (absorbed) publishPresentation(before, PresentationAction.Collection)
+            absorbed
+        }
+        // A separate display-only rail avoids covering the right medallions.
+        // Equal horizontal gutters keep all central layers aligned to the same center.
+        val railInset = PlayerResourceBars.WIDTH_PX + dp(4)
+        fun centeredHudLayer() = FrameLayout.LayoutParams(-1, -1).apply {
+            leftMargin = railInset
+            rightMargin = railInset
+        }
+        playerResourceBars = PlayerResourceBars(this)
+        playerEffects = HudEffectBadges(this, "Эффекты игрока", true)
+        val sealLayers = object : FrameLayout(this) {
+            override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+                super.onLayout(changed, l, t, r, b)
+                val barWidth = PlayerResourceBars.WIDTH_PX
+                if (width >= barWidth && height > 0) {
+                    val barHeight = HudGeometry.railHeight(dp(96), height)
+                    val x = width - barWidth
+                    val y = (height - barHeight) / 2
+                    playerResourceBars.measure(
+                        View.MeasureSpec.makeMeasureSpec(barWidth, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(barHeight, View.MeasureSpec.EXACTLY))
+                    playerResourceBars.layout(x, y, x + barWidth, y + barHeight)
+                } else {
+                    playerResourceBars.layout(0, 0, 0, 0)
+                }
+                // The left effect indicators follow the existing medallion gap.
+                val leftUpper = seal.medallionBoundsAt(0)
+                val leftLower = seal.medallionBoundsAt(2)
+                if (leftUpper != null && leftLower != null && width > 0) {
+                    val gapTop = seal.top + kotlin.math.ceil(leftUpper.bottom).toInt()
+                    val gapBottom = seal.top + kotlin.math.floor(leftLower.top).toInt()
+                    val badgeWidth = minOf(dp(48), leftUpper.width().toInt(), width).coerceAtLeast(0)
+                    val badgeHeight = minOf(dp(72), (gapBottom - gapTop).coerceAtLeast(0))
+                    val x = (seal.left + minOf(leftUpper.left, leftLower.left).toInt()).coerceIn(0, width - badgeWidth)
+                    val y = gapTop + (gapBottom - gapTop - badgeHeight) / 2
+                    playerEffects.measure(
+                        View.MeasureSpec.makeMeasureSpec(badgeWidth, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(badgeHeight, View.MeasureSpec.EXACTLY))
+                    playerEffects.layout(x, y, x + badgeWidth, y + badgeHeight)
+                } else {
+                    playerEffects.layout(0, 0, 0, 0)
+                }
+            }
+        }
+        rysminogScene = RysminogSceneView(this)
+        sealLayers.addView(rysminogScene, centeredHudLayer())
+        centralVfx = CentralVfxView(this)
+        sealLayers.addView(centralVfx, centeredHudLayer())
+        castRing = CastRingView(this)
+        val ornament = ornamentalHud(this, { seal.medallionBoundsAt(it) }) { seal.selectedMedallionBounds() }
+        val personalHalo = PersonalHaloView(this, { draft.principle }, { seal.selectedMedallionBounds() })
+        seal.onPrincipleVisualChanged = {
+            ornament.invalidate()
+            personalHalo.invalidate()
+        }
+        sealLayers.addView(ornament, centeredHudLayer())
+        sealLayers.addView(seal, centeredHudLayer())
+        sealLayers.addView(castRing, centeredHudLayer())
+        // Owner: personal contour is the top decorative layer; blue remains unchanged.
+        sealLayers.addView(personalHalo, centeredHudLayer())
+        sealLayers.addView(playerResourceBars, FrameLayout.LayoutParams(PlayerResourceBars.WIDTH_PX, 0))
+        sealLayers.addView(playerEffects, FrameLayout.LayoutParams(0, 0))
+        layout.addView(sealLayers, LinearLayout.LayoutParams(-1, 0, 1f))
+        formula = label().apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(4), 0, dp(4), 0)
+            setShadowLayer(dp(1).toFloat(), 0f, 1f, Color.BLACK)
+        }
+        layout.addView(formula)
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            setPadding(dp(4), 0, dp(4), 0)
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        val numbers = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        listOf("health", "shield", "prana_rainbow").forEach { icon ->
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            row.addView(ImageView(this).apply {
+                setImageBitmap(PlayerResourceBars.artwork(context, "icons/" + icon + ".png"))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(18), dp(18)))
+            val amount = TextView(this).apply {
+                textSize = 12f
+                setTextColor(0xfff5e8c7.toInt())
+                setShadowLayer(dp(1).toFloat(), 0f, 1f, Color.BLACK)
+                setPadding(dp(4), 0, 0, 0)
+                setSingleLine(true)
+            }
+            playerAmounts.add(amount)
+            row.addView(amount, LinearLayout.LayoutParams(-2, -2))
+            numbers.addView(row, LinearLayout.LayoutParams(-1, dp(18)))
+        }
+        bottom.addView(numbers, LinearLayout.LayoutParams(0, -2, 1f))
+        val menuButton = ImageButton(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = getString(R.string.game_menu)
+            setImageBitmap(PlayerResourceBars.artwork(context, "navigation/pentagram.png"))
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { showMenu() }
+        }
+        bottom.addView(menuButton, LinearLayout.LayoutParams(dp(56), dp(56)))
+        layout.addView(bottom)
+        // The approved gameplay HUD has one menu button only. No new device actions.
+        cameraStatus = label().apply { setText(R.string.game_camera_off) }
+        cameraButton = control(R.string.game_camera_enable) { togglePreview() }
+        lampButton = control(R.string.game_lamp_enable) { toggleLamp() }
+        menuLayout = FrameLayout(this).apply { setBackgroundColor(Color.rgb(13,20,29)) }
+        ViewCompat.setOnApplyWindowInsetsListener(menuLayout) { view, windowInsets ->
+            val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(insets.left,insets.top,insets.right,insets.bottom)
+            windowInsets
+        }
+        artMenu = ArtMenuView(this) { id ->
+            when(id) {
+                "start_or_resume" -> enterGame()
+                "grimoire" -> {
+                    artMenu.visibility = View.GONE
+                    infoSection.visibility = View.GONE
+                    grimoire.visibility = View.VISIBLE
+                    grimoire.open()
+                }
+                "character", "bestiary", "settings" -> showInfoSection(id)
+                "exit" -> finish()
+            }
+        }
+        grimoire = GrimoireView(this, { pentagramArtwork() }, { hapticsEnabled },
+            { foreground && !gameVisible }, { audio.pageGain() }) { showMenu() }.apply { visibility = View.GONE }
+        infoSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(24),dp(24),dp(24),dp(24))
+            visibility = View.GONE
+        }
+        menuLayout.addView(artMenu, FrameLayout.LayoutParams(-1,-1))
+        menuLayout.addView(grimoire, FrameLayout.LayoutParams(-1,-1))
+        menuLayout.addView(infoSection, FrameLayout.LayoutParams(-1,-1))
+        root.addView(menuLayout, FrameLayout.LayoutParams(-1,-1))
+        gameLayout.visibility = View.GONE
         setContentView(root)
     }
 
-    private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
-
-    private companion object {
-        const val PULSE_MS = 300L
-        const val MIN_PULSE_INTERVAL_MS = 2500L
-        var lastPulseAt = -MIN_PULSE_INTERVAL_MS
+    private fun pentagramArtwork(): Bitmap {
+        val source = assets.open("art09/hud/bottom_navigation_skin.png").use {
+            requireNotNull(BitmapFactory.decodeStream(it))
+        }
+        // Isolate the existing central medallion; clip off the adjoining decorative rails.
+        val result = Bitmap.createBitmap(140, 140, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        val circle = Path().apply { addCircle(70f, 70f, 70f, Path.Direction.CW) }
+        canvas.clipPath(circle)
+        canvas.drawBitmap(source, -400f, -1463f, null)
+        return result
     }
+
+    private fun setPlayerMana(pool: Pool) {
+        val before = capturePresentation()
+        session.setPlayerMana(pool)
+        publishPresentation(before)
+    }
+
+    private fun renderHud(frame: PresentationFrame = capturePresentation()) {
+        val hud = frame.hud
+        if (displayedHud == hud) return
+        displayedHud = hud
+        entityCard.render(hud.entity)
+        renderPlayerHud(hud.player)
+        entityMiniBars.render(hud.entity)
+        entityEffects.render(hud.entityEffects)
+        playerEffects.render(hud.playerEffects)
+    }
+
+    private fun renderPlayerHud(values: io.github.devileyes.opticaldemo.game.Resources) {
+        playerResourceBars.render(values)
+        fun number(value: Int, halfUnits: Boolean): String =
+            if (!halfUnits) value.toString() else (value / 2).toString() + if (value % 2 == 0) "" else ",5"
+        val pools = listOf(values.health, values.shield, values.manaHalf)
+        val names = listOf("Здоровье игрока", "Щит игрока", "Прана игрока")
+        playerAmounts.forEachIndexed { index, view ->
+            val pool = pools[index]
+            val amount = number(pool.current, index == 2) + "/" + number(pool.maximum, index == 2)
+            if (view.text.toString() != amount) {
+                view.text = amount
+                view.contentDescription = names[index] + ": " + amount
+            }
+        }
+    }
+
+    /** PK-042: immutable reference artwork, separate from runtime resource values. */
+    private fun showBestiaryArtwork(): Boolean {
+        val bitmap = runCatching {
+            assets.open("art09/bestiary/rysminog_v02.png").use {
+                requireNotNull(BitmapFactory.decodeStream(it))
+            }.let {
+                if (it.width == 936 && it.height == 1664) it
+                else { it.recycle(); error("PK-042 artwork dimensions") }
+            }
+        }.onFailure { android.util.Log.e("Bestiary", "Use existing text fallback", it) }
+            .getOrNull() ?: return false
+        infoSection.setPadding(0, 0, 0, 0)
+        // The artwork already includes the reference resource indicators.
+        // Reserve only a compact navigation row; never overlay the original PNG.
+        infoSection.addView(ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageBitmap(bitmap)
+            contentDescription = "Рысьминог — страница бестиария"
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+        infoSection.addView(ImageButton(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageBitmap(pentagramArtwork())
+            contentDescription = "В главное меню"
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { showMenu() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+            gravity = Gravity.END
+        })
+        return true
+    }
+
+    private fun showInfoSection(id: String) {
+        artMenu.visibility = View.GONE
+        grimoire.visibility = View.GONE
+        infoSection.removeAllViews()
+        infoSection.visibility = View.VISIBLE
+        if (id == "character") {
+            infoSection.setPadding(0, 0, 0, 0)
+            val page = CharacterDevelopmentView(
+                this, { session.profile },
+                { if (sessionStarted) world.player else session.profile.initialResources() },
+                { profileReadable && profileSaved },
+                ::profileMessage,
+                { direction -> !gameVisible && profileReadable && profileSaved && session.allocate(direction) },
+                ::showMenu, ::enterGame, pentagramArtwork()
+            )
+            infoSection.addView(page, LinearLayout.LayoutParams(-1, -1))
+            return
+        }
+        if (id == "bestiary" && showBestiaryArtwork()) return
+        infoSection.setPadding(dp(24), dp(24), dp(24), dp(24))
+        val creature = world.selected?.resources
+        val message = when(id) {
+            "bestiary" -> "Бестиарий\nРысьминог — вымышленное игровое существо.\nHP: "+(creature?.health?.current ?: 20)+
+                " · Щит: "+(creature?.shield?.current ?: 10)+" · Прана: "+((creature?.manaHalf?.current ?: 200)/2)
+            "audio" -> "Звук и вибрация"
+            else -> "Настройки MVP-01"
+        }
+        infoSection.addView(TextView(this).apply {
+            text = message
+            textSize = 18f
+            setTextColor(0xffefd39b.toInt())
+            gravity = android.view.Gravity.CENTER
+        }, LinearLayout.LayoutParams(-1,-2))
+        if (id == "audio") {
+            infoSection.addView(android.widget.Switch(this).apply {
+                text = "Музыка"
+                isChecked = audio.musicEnabled
+                setTextColor(0xffefd39b.toInt())
+                setOnCheckedChangeListener { _, checked -> audio.setMusicEnabled(checked) }
+            }, LinearLayout.LayoutParams(-1,-2))
+            fun volumeRow(name: String, initial: Int, systemDefault: Boolean = false, change: (Int) -> Unit) {
+                val caption = TextView(this).apply {
+                    text = if (systemDefault) "$name: системный уровень" else "$name: $initial%"
+                    setTextColor(0xffefd39b.toInt())
+                }
+                infoSection.addView(caption, LinearLayout.LayoutParams(-1,-2))
+                infoSection.addView(android.widget.SeekBar(this).apply {
+                    max = 100
+                    progress = initial
+                    contentDescription = name
+                    setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(bar: android.widget.SeekBar?, value: Int, fromUser: Boolean) {
+                            if (fromUser) { change(value); caption.text = "$name: $value%" }
+                        }
+                        override fun onStartTrackingTouch(bar: android.widget.SeekBar?) = Unit
+                        override fun onStopTrackingTouch(bar: android.widget.SeekBar?) = Unit
+                    })
+                }, LinearLayout.LayoutParams(-1, dp(48)))
+            }
+            volumeRow("Громкость музыки", audio.musicPercent, change = audio::setMusicPercent)
+            volumeRow("Громкость эффектов", audio.sfxPercent, !audio.sfxChosen, audio::setSfxPercent)
+            infoSection.addView(android.widget.Switch(this).apply {
+                text = "Вибрация интерфейса"
+                isChecked = hapticsEnabled
+                setTextColor(0xffefd39b.toInt())
+                setOnCheckedChangeListener { _, checked -> hapticsEnabled = checked }
+            }, LinearLayout.LayoutParams(-1,-2))
+            infoSection.addView(Button(this).apply {
+                text = "В настройки"
+                isAllCaps = false
+                setOnClickListener { showInfoSection("settings") }
+            }, LinearLayout.LayoutParams(-1,-2))
+        }
+        if (id == "settings") {
+            infoSection.addView(Button(this).apply {
+                text = "Звук и вибрация"
+                isAllCaps = false
+                setOnClickListener { showInfoSection("audio") }
+            }, LinearLayout.LayoutParams(-1,-2))
+            infoSection.addView(android.widget.Switch(this).apply {
+                text = "Вибрация интерфейса"
+                isChecked = hapticsEnabled
+                setTextColor(0xffefd39b.toInt())
+                setOnCheckedChangeListener { _, checked -> hapticsEnabled = checked }
+            }, LinearLayout.LayoutParams(-1,-2))
+            infoSection.addView(android.widget.Switch(this).apply {
+                text = "Экранный световой эффект"
+                isChecked = screenEffectEnabled
+                setTextColor(0xffefd39b.toInt())
+                setOnCheckedChangeListener { _, checked ->
+                    screenEffectEnabled = checked
+                    if (!checked) resourceTint.stopEffects()
+                }
+            }, LinearLayout.LayoutParams(-1,-2))
+        }
+        if (id == "settings") infoSection.addView(android.widget.Switch(this).apply {
+            text = "Распознавание жестов (недоступно)"
+            isEnabled = false
+            isChecked = false
+            setTextColor(0xffefd39b.toInt())
+        }, LinearLayout.LayoutParams(-1,-2))
+        infoSection.addView(Button(this).apply {
+            text = "В меню"
+            isAllCaps = false
+            setOnClickListener { showMenu() }
+        }, LinearLayout.LayoutParams(-1,-2))
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + .5f).toInt()
 }

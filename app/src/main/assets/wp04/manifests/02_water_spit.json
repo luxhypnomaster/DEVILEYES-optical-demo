@@ -1,0 +1,146 @@
+{
+  "format_version": 1,
+  "asset": "Рысьминог",
+  "status": "REVIEW",
+  "frame_size_px": [
+    640,
+    360
+  ],
+  "pivot_px": [
+    320,
+    225
+  ],
+  "pivot_normalized": [
+    0.5,
+    0.625
+  ],
+  "alpha": "straight RGBA, estimated chroma matte, not original alpha",
+  "frame_index_base": 0,
+  "timing": "source frame duration preserved",
+  "clips": {
+    "02_water_spit": {
+      "source_file": "4320.gif",
+      "state_ru": "Атака водой",
+      "source_sha256": "37073d1cc152888097b543c744c52bfe869d157b81b26c671c9cf0f3165d7fb8",
+      "source_loop": 0,
+      "source_transparency": false,
+      "durations_ms": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "source_size": [
+        640,
+        360
+      ],
+      "frame_count": 30,
+      "duration_ms": 3000,
+      "playback": "once",
+      "first_bbox": [
+        145,
+        21,
+        485,
+        331
+      ],
+      "last_bbox": [
+        137,
+        26,
+        489,
+        353
+      ],
+      "registration_scale_xy_offset": [
+        0.9643060447843258,
+        13.243595892937378,
+        7.7821361179586575
+      ],
+      "output_first_bbox": [
+        153,
+        28,
+        481,
+        327
+      ],
+      "output_last_bbox": [
+        146,
+        32,
+        485,
+        348
+      ],
+      "pivot_px": [
+        320,
+        225
+      ],
+      "frame_size": [
+        640,
+        360
+      ],
+      "edge_touch_frames": [],
+      "frame_path_pattern": "frames/02_water_spit/%03d.png",
+      "source_gif_loop_meaning": "infinite",
+      "import_status": "REVIEW: PNG RGBA candidate, not Android-tested",
+      "frame_file_sha256": [
+        "44cff71591cf705b913f7b028cbd40416445ea48c3a56ba473adc5dd88369552",
+        "22e17c77d193846b8a2bf331c9f4f19b4686c52efd9a874ca1643c198b60bcbf",
+        "f19bc0bc37db0e56d5f5ca10bbe8a1e0055b6c28476bb350a4bf2eeecd3658b4",
+        "b835ab4bcca094499aa693ca8068db4cfc52a9f060cfb91d4666b07bc51a774e",
+        "d6a84c6bbd863dec5a16a3d53a44396cf1bdcbc19acb8092c2b14492689a425d",
+        "b0d25631c69c1bf86328499c9b234f00ebf56772b625ff4567f94d874cc90ede",
+        "e2f1395044c118ce6b55f15225db2a761a0bc009c80ae67c9f7e3da34f887407",
+        "c049a4d0e9af1a968cf5da4dcdb7c79a3fea6037c238107f40a69f271987b3a6",
+        "a5b4573aa3b884d3bd14aa76d9119ae001beb356f1c617b5c7a73bf095f86243",
+        "ddc9415e17a9c839934891cea911dc137522485b59a31358d9ad6acddf2c1488",
+        "f1c4902846fe795bed73a6f914d571fb3ccc48d7bd64453f9a14cc334df225e2",
+        "477fbf288d520e43112881c502d596d0e6d56be854951b347df46510ce75beb0",
+        "2dca0dfc784d923063eebf7a0149885374e4292065485334ecb01e00df7dca75",
+        "6640fcea92c546af3b70beb3f815cf4026d8fb7d8cfa3b64d5cb8e5ae5eae2e6",
+        "072e84c511b90e05796438ead83ff9f7536dc64e0bf0d636851f3b7ac78f89d1",
+        "66e4deff3fd328843e5cdee6cad174c01b210a05de6a02856ac9b8be999cbce3",
+        "95ada2e822c495718898bd6944841e09a290604ff8360d102025f240f37b29b4",
+        "bc6ab0893ab3ee253c96713a46b852909278451205df52f06b74aa927135663b",
+        "119456061547d24ed758745bfe4af6a56f48821f44a3e55b3f1a251ea9b5c454",
+        "3818dd7f18ec53d10dda7c641c46d0ad58cec9bdc00e6d7c4115e36b34a1bdb0",
+        "f4919b4542e9ce51f1a06a70829270ef2f992ebf99b1de8c3bd229fa20bf6f02",
+        "4579803d24bc72bc171e11a57b2bf38d80fce849e8a23980e8132d2f5583dbdc",
+        "6fafcb4879f3c55277156c45ca20246f2fb967b7d77a5534895354e5174a0b42",
+        "fa432cdaee74a2f5f567a430941ed9259045bf0b2ef0b3be396f97faf9a2fd8f",
+        "b1161e7924b94ccfff75dd8cffd4aa1e329bed4adfc985968b832aa7921de4cd",
+        "9db8469fa834b227035d5d8d7e59363a734d2360ea7397f0c249e75ec92e6d76",
+        "e69c7b28ff75b3d271f379a50d4543c02dd64193b25ba65a67fa55575eeb18fd",
+        "4425447cb8230a667c61b6997ee212a694b009b3ebf2ad1164e6bdd620271b62",
+        "2e1febbbbcc8a1576c670ee5676cf910f2c3bab67a4bf08c271be4469c3a4d20",
+        "46f2de7549163ee68f4510b9b96c75e72c56f38a6d00ede632a80dc240598541"
+      ]
+    }
+  },
+  "source_archive_sha256": "ee70ac4b84eb85019ecfcbd91f6c76563683d76adf95d9f241723cebe21b3e06",
+  "source_archive_url": "https://drive.google.com/file/d/1Y8b2fl8gzViyW8HP60OuOCEbeJuK26oy/view",
+  "notes": [
+    "Byte-identical subset of original WP-04 package; original registration, timings and frame names retained. Source water edge cutoff requires visual QC. Only standalone virtual game scene."
+  ]
+}

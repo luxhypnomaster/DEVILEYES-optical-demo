@@ -6,6 +6,15 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      sign_update:
+        description: 'PK-011: build, sign and test control APKs 9 and 10 using the owner-authorized key'
+        type: boolean
+        default: false
+      release_version_code:
+        description: 'Optional versionCode above 10 for one release APK (requires sign_update)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -23,10 +32,210 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-35 build-tools;35.0.0'
+      - name: Validate release-request policy
+        run: python3 -m unittest discover -s scripts -p test_release_request.py
       - name: Build and verify
         run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
-      - uses: actions/upload-artifact@v4
+      - name: Publish unit test and lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: optical-demo-debug-apk
+          name: android-test-reports
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/lint-results-debug.xml
+          if-no-files-found: warn
+      - name: Diagnostic APK only (not an update)
+        if: github.event_name != 'workflow_dispatch' || inputs.sign_update != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-ci-NOT-FOR-UPDATE
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Assemble APKs for signing
+        if: github.event_name == 'workflow_dispatch' && inputs.sign_update == true && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/mvp01-1-game-shell')
+        shell: bash
+        env:
+          RELEASE_VERSION_CODE: ${{ inputs.release_version_code }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == "refs/heads/review/mvp01-1-game-shell" ]]; then
+            echo "Legacy review-branch signing disabled. Use a verified release request."
+            exit 1
+          fi
+          mkdir -p pk011-input
+          if [[ -n "$RELEASE_VERSION_CODE" ]]; then
+            [[ "$RELEASE_VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ ]]
+            (( RELEASE_VERSION_CODE > 10 ))
+            ./gradlew --no-daemon -PdevileyesReleaseVersionCode="$RELEASE_VERSION_CODE" :app:assembleRelease
+            cp app/build/outputs/apk/release/app-release-unsigned.apk pk011-input/release.apk
+            exit 0
+          fi
+          cp app/build/outputs/apk/debug/app-debug.apk pk011-input/B-v10.apk
+          ./gradlew --no-daemon -PdevileyesControlVersionCode=9 :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk pk011-input/A-v9.apk
+      - name: Upload signing inputs (not for installation)
+        if: github.event_name == 'workflow_dispatch' && inputs.sign_update == true && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/mvp01-1-game-shell')
+        uses: actions/upload-artifact@v4
+        with:
+          name: pk011-input-NOT-FOR-UPDATE
+          path: pk011-input/
+          if-no-files-found: error
+          retention-days: 3
+
+  sign-update:
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_update == true && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/mvp01-1-game-shell')
+    needs: build
+    runs-on: ubuntu-latest
+    environment: devileyes-update-signing
+    concurrency:
+      group: devileyes-update-signing
+      cancel-in-progress: false
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: pk011-input-NOT-FOR-UPDATE
+          path: candidate
+      - name: Sign and validate APKs against the authorized certificate
+        shell: bash
+        env:
+          RELEASE_VERSION_CODE: ${{ inputs.release_version_code }}
+          KEYSTORE_B64: ${{ secrets.DEVILEYES_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.DEVILEYES_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DEVILEYES_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DEVILEYES_KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ vars.DEVILEYES_PREVIOUS_CERT_SHA256 }}
+          PREVIOUS_VERSION_CODE: ${{ vars.DEVILEYES_PREVIOUS_VERSION_CODE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_B64:?Authorized keystore not configured}"
+          : "${STORE_PASSWORD:?Store password not configured}"
+          : "${KEY_ALIAS:?Key alias not configured}"
+          : "${KEY_PASSWORD:?Key password not configured}"
+          [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9A-Fa-f]{64}$ ]]
+          [[ "$PREVIOUS_VERSION_CODE" =~ ^[0-9]{1,9}$ ]]
+          if [[ -n "$RELEASE_VERSION_CODE" ]]; then
+            [[ "$RELEASE_VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ ]]
+            (( RELEASE_VERSION_CODE > 10 && RELEASE_VERSION_CODE > 10#$PREVIOUS_VERSION_CODE ))
+            specs=("release:$RELEASE_VERSION_CODE")
+          else
+            (( 9 > 10#$PREVIOUS_VERSION_CODE ))
+            specs=(A-v9:9 B-v10:10)
+          fi
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
+          mkdir -p signed
+          printf 'commit=%s\nworkflow_run=%s\nprevious_versionCode=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$PREVIOUS_VERSION_CODE" > signed/identity.txt
+          for spec in "${specs[@]}"; do
+            name="${spec%:*}"
+            expected="${spec#*:}"
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+              --out "signed/$name.apk" "candidate/$name.apk"
+            "$tools/apksigner" verify --verbose --print-certs "signed/$name.apk" > "signed/$name.signing-report.txt"
+            mapfile -t fingerprints < <(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' "signed/$name.signing-report.txt")
+            [[ "${#fingerprints[@]}" == 1 ]]
+            [[ "${fingerprints[0],,}" == "${EXPECTED_CERT_SHA256,,}" ]]
+            badging="$("$tools/aapt" dump badging "signed/$name.apk")"
+            package="$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+            version="$(printf '%s\n' "$badging" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")"
+            [[ "$package" == "io.github.devileyes.opticaldemo" ]]
+            [[ "$version" == "$expected" ]]
+            printf 'applicationId=%s\nversionCode=%s\ncertificateSHA256=%s\n' "$package" "$version" "${fingerprints[0]}" >> "signed/$name.signing-report.txt"
+          done
+          (cd signed && sha256sum -- *.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.release_version_code != '' && format('DEVILEYES-release-v{0}', inputs.release_version_code) || 'pk011-signed-pair-PENDING-UPDATE-TEST' }}
+          path: signed/
+          if-no-files-found: error
+
+  verify-update:
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_update == true && inputs.release_version_code == ''
+    needs: sign-update
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: pk011-signed-pair-PENDING-UPDATE-TEST
+          path: signed
+      - name: Enable KVM for this isolated runner
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test stock Android update on a fresh isolated emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-boot-timeout: 360
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            (cd signed && sha256sum -c SHA256SUMS)
+            bash -o pipefail -c 'bash scripts/check_pk011_update.sh signed/A-v9.apk signed/B-v10.apk | tee signed/update-test.txt'
+      - name: Publish verified control pair and evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: DEVILEYES-update-verified
+          path: signed/
+          if-no-files-found: error
+
+  verify-grimoire-ui:
+    # Diagnostic PR-only test. No signing environment or secrets are used.
+    if: github.event_name == 'pull_request' && github.head_ref == 'review/mvp01-1-game-shell'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: debug-ci-NOT-FOR-UPDATE
+          path: diagnostic
+      - name: Enable KVM for this isolated runner
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Check original book pages and independent settings
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-boot-timeout: 360
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: python3 scripts/check_grimoire_ui.py diagnostic/app-debug.apk ui-evidence
+      - name: Publish diagnostic UI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grimoire-ui-evidence
+          path: ui-evidence/
+          if-no-files-found: warn
