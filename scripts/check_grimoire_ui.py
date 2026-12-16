@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """PR-only UI smoke check, exclusively on a fresh isolated Android emulator."""
 import pathlib
+import io
+import json
 import hashlib
 import struct
 import shlex
@@ -39,6 +41,24 @@ def main():
                 assert not re.search(r"\bмана\b", path.read_text(encoding="utf-8"), re.IGNORECASE), str(path)
     print("PASS: Prana terminology source labels; internal mana identifiers retained.", flush=True)
     output.mkdir(parents=True, exist_ok=True)
+    # Verify the exact original HUD source archive and each PNG actually in the APK.
+    library = source.parent.parent / "hud-library" / "v0.2"
+    hud_zip = b"".join((library / f"part{i:02d}.bin").read_bytes() for i in range(4))
+    assert hashlib.sha256(hud_zip).hexdigest() == "3fc22e01d4bfaef7356c761ef36593654ad79fc550b4d0f1d44303cdc0b527e8"
+    with zipfile.ZipFile(io.BytesIO(hud_zip)) as original, zipfile.ZipFile(apk) as packaged:
+        manifest = json.loads(original.read("manifest.json"))
+        items = manifest["assets"]
+        assert len(items) == len({item["sha256"] for item in items}) == 14
+        prefix = "assets/art09/hud_minimal/v0.2/"
+        expected = {prefix + item["path"].removeprefix("assets/") for item in items}
+        assert {name for name in packaged.namelist() if name.startswith(prefix) and not name.endswith("/")} == expected
+        for item in items:
+            png = original.read(item["path"])
+            assert hashlib.sha256(png).hexdigest() == item["sha256"]
+            assert packaged.read(prefix + item["path"].removeprefix("assets/")) == png
+            assert list(struct.unpack(">II", png[16:24])) == item["size_px"]
+            assert png[24:26] == bytes((8, 6))
+    print("PASS: 14 original minimal HUD PNG bytes in APK, exact manifest and dimensions.", flush=True)
     # Check the resource actually packaged into the diagnostic APK, not only
     # the reconstructed source. Android must receive the original PNG bytes.
     with zipfile.ZipFile(apk) as archive:

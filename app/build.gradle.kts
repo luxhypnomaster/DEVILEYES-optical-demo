@@ -260,3 +260,87 @@ android.sourceSets.getByName("main").assets.srcDir(generatedBestiaryAssets)
 tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.endsWith("Assets")) }.configureEach {
     dependsOn(prepareBestiaryAssets)
 }
+
+
+// RELEASE-V18-HUD-01 stage 03: preserve the complete 09/07 source archive.
+// Only the 14 original runtime PNGs are extracted into APK assets; QC stays in source.
+val minimalHudSource = layout.projectDirectory.dir("hud-library/v0.2")
+val generatedMinimalHudAssets = layout.buildDirectory.dir("generated/devileyesMinimalHud/assets")
+val minimalHudDimensions = mapOf(
+    "bars/health_fill.png" to (2 to 96),
+    "bars/health_mini.png" to (48 to 2),
+    "bars/prana_fill.png" to (2 to 96),
+    "bars/prana_mini.png" to (48 to 2),
+    "bars/shared_track.png" to (8 to 96),
+    "bars/shield_fill.png" to (2 to 96),
+    "bars/shield_mini.png" to (48 to 2),
+    "card/effect_outline.png" to (36 to 36),
+    "card/frame.png" to (360 to 132),
+    "icons/health.png" to (118 to 118),
+    "icons/prana_rainbow.png" to (118 to 118),
+    "icons/shield.png" to (118 to 118),
+    "navigation/pentagram.png" to (143 to 143),
+    "portrait/rysminog.png" to (192 to 192)
+)
+val prepareMinimalHudAssets by tasks.registering {
+    inputs.dir(minimalHudSource)
+    inputs.property("archiveSha256", "3fc22e01d4bfaef7356c761ef36593654ad79fc550b4d0f1d44303cdc0b527e8")
+    inputs.property("assetDimensions", minimalHudDimensions.mapValues { (_, v) -> "${v.first}x${v.second}" })
+    outputs.dir(generatedMinimalHudAssets)
+    doLast {
+        fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256")
+            .digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+        val parts = (0 until 4).map { minimalHudSource.file("part%02d.bin".format(Locale.ROOT, it)).asFile }
+        check(parts.all { it.isFile } && parts.map { it.length() } == listOf(153960L, 153960L, 153960L, 153957L))
+        val archive = File(temporaryDir, "hud-v02.zip")
+        try {
+            archive.outputStream().use { out -> parts.forEach { part -> part.inputStream().use { it.copyTo(out) } } }
+            check(hash(archive.readBytes()) == "3fc22e01d4bfaef7356c761ef36593654ad79fc550b4d0f1d44303cdc0b527e8") { "HUD original archive SHA-256 mismatch" }
+            val dest = generatedMinimalHudAssets.get().asFile
+            dest.deleteRecursively()
+            ZipFile(archive).use { zip ->
+                val entries = zip.entries().toList()
+                val names = entries.map { it.name }
+                check(entries.none { it.isDirectory } && names.toSet().size == names.size)
+                fun read(name: String) = zip.getInputStream(requireNotNull(zip.getEntry(name))).use { it.readBytes() }
+                val sums = read("SHA256SUMS.txt").decodeToString().lineSequence().filter { it.isNotBlank() }.map { line ->
+                    val match = Regex("^([0-9a-f]{64})  (.+)$").matchEntire(line)
+                        ?: error("Invalid HUD SHA256SUMS entry")
+                    match.groupValues[2] to match.groupValues[1]
+                }.toList()
+                check(sums.size == 20 && sums.map { it.first }.toSet().size == 20)
+                check(sums.map { it.first }.toSet() == names.toSet() - "SHA256SUMS.txt")
+                sums.forEach { (name, expected) -> check(hash(read(name)) == expected) { "HUD checksum mismatch: " + name } }
+                check(names.filter { it.startsWith("assets/") }.toSet() ==
+                    minimalHudDimensions.keys.map { "assets/" + it }.toSet())
+                val assetHashes = mutableSetOf<String>()
+                minimalHudDimensions.forEach { (name, dimensions) ->
+                    val bytes = read("assets/" + name)
+                    check(assetHashes.add(hash(bytes))) { "Duplicate HUD PNG: " + name }
+                    check(bytes.size > 33 && bytes.take(8).map { it.toInt() and 255 } == listOf(137,80,78,71,13,10,26,10))
+                    check(bytes[24].toInt() == 8 && bytes[25].toInt() == 6) { "HUD PNG must be RGBA: " + name }
+                    val image = requireNotNull(ImageIO.read(bytes.inputStream()))
+                    check(image.width == dimensions.first && image.height == dimensions.second && image.colorModel.hasAlpha())
+                    if (name == "bars/shared_track.png") {
+                        val alpha = listOf(200, 200, 0, 200, 200, 0, 200, 200)
+                        check((0 until image.height).all { y ->
+                            alpha.indices.all { x -> (image.getRGB(x, y) ushr 24) == alpha[x] }
+                        }) { "HUD track alpha columns mismatch" }
+                    }
+                    val target = File(dest, "art09/hud_minimal/v0.2/" + name)
+                    target.parentFile.mkdirs()
+                    target.writeBytes(bytes)
+                    check(hash(target.readBytes()) == hash(bytes))
+                }
+                check(assetHashes.size == 14)
+                logger.lifecycle("Verified minimal HUD v0.2: original archive SHA-256, 20 checksums, 14 unique RGBA PNGs, 8 px track, no re-encoding")
+            }
+        } finally {
+            archive.delete()
+        }
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(generatedMinimalHudAssets)
+tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.endsWith("Assets")) }.configureEach {
+    dependsOn(prepareMinimalHudAssets)
+}
