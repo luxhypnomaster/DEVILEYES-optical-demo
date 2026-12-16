@@ -348,6 +348,44 @@ def main():
     (output / "profile-migration-result.txt").write_text(
         "PASS: diagnostic schema-1 fixture, not signed APK update\noriginal: " + old +
         "\nmigrated: " + migrated + "\nafter spend and restart: " + spent + "\n", encoding="utf-8")
+    # Explicitly verify the new rank-rate label on the existing narrow layout.
+    regen = "Повысить: Реген. праны, +0,2/с, 1 очко"
+    assert find_all(root, regen), "New rank increment not exposed after restart"
+    assert find_all(root, "1,2/с Естественное восстановление") or find_all(root, "1,2/с")
+    # The compact artistic page requires sufficient dp per row. The ordinary
+    # 320px emulator uses the fallback, so a separate large-display probe is
+    # needed to verify that the immutable artwork contract still loads.
+    # This is an isolated emulator display override, not a profile mutation.
+    size_info = adb("shell", "wm", "size")
+    density_info = adb("shell", "wm", "density")
+    old_size = re.search(r"Override size:\s*(\d+x\d+)", size_info)
+    old_density = re.search(r"Override density:\s*(\d+)", density_info)
+    try:
+        stop()
+        adb("shell", "wm", "size", "936x1664")
+        adb("shell", "wm", "density", "160")
+        launch()
+        root = snapshot(expected="Персонаж")
+        tap(root, "Персонаж")
+        compact = snapshot("profile-artwork-v19", "Очки развития 5")
+        assert find_all(compact, "1,2/с"), "Compact page missing updated actual rate"
+        assert find_all(compact, regen), "Compact page missing updated increment"
+        assert not find_all(compact, "Свободные очки 5"), "Fallback rendered instead of original artwork"
+        assert profile_value(primary_path, "profile") == spent
+        assert profile_value(backup_path, "schema1_original") == old
+        # The two original glyphs are rendered by the artwork view. Keep the
+        # full-size PNG and XML for actual visual acceptance; color math is
+        # independently checked by DevelopmentIconPaletteTest.
+        print("PASS: large-display artwork page loads, new regeneration rate/label visible, profile unchanged.", flush=True)
+    finally:
+        stop()
+        adb("shell", "wm", "size", old_size.group(1) if old_size else "reset")
+        adb("shell", "wm", "density", old_density.group(1) if old_density else "reset")
+    launch()
+    root = snapshot(expected="Персонаж")
+    tap(root, "Персонаж")
+    root = snapshot(expected="Уровень 6")
+    assert profile_value(primary_path, "profile") == spent
     # Player HUD: test after the migration fixture, on this isolated emulator only.
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     root = snapshot(expected="Начать игру")
