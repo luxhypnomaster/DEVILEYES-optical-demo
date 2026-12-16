@@ -30,7 +30,10 @@ def main():
     # Text-only terminology guard: do not rename internal mana identifiers or assets.
     source = pathlib.Path(__file__).resolve().parents[1] / "app" / "src" / "main"
     activity = (source / "java/io/github/devileyes/opticaldemo/MainActivity.kt").read_text(encoding="utf-8")
-    assert 'addBar("Прана", values?.manaHalf' in activity
+    portrait_source = (source / "java/io/github/devileyes/opticaldemo/EntityPortraitCard.kt").read_text(encoding="utf-8")
+    assert '"Прана существа"' in portrait_source and "values?.manaHalf" in portrait_source
+    assert "MAX_CARDS = 10" in portrait_source
+    assert '"Прана игрока"' in activity
     assert ' · Прана: ' in activity
     resources = ET.parse(source / "res/values/strings.xml").getroot()
     resource_label = resources.find("string[@name='game_resources']")
@@ -361,6 +364,20 @@ def main():
         number = bounds(matches[0])
         assert number[2] <= menu[0] and number[3] <= menu[3], "Numbers overlap menu"
     assert menu[1] >= life[3], "Menu overlaps the central seal"
+    # Wait for the existing creature to spawn; the card never fabricates resource values.
+    root = snapshot("entity-portrait", "20/20")
+    portrait = bounds(node(root, "Портрет Рысьминога"))
+    title = bounds(node(root, "Рысьминог"))
+    assert len(find_all(root, "Портрет Рысьминога")) == 1
+    assert portrait[2] <= title[0] and max(portrait[3], title[3]) <= bounds(node(root, "Свет"))[1]
+    for label, maximum in (("Здоровье существа", "20"), ("Щит существа", "10"), ("Прана существа", "100")):
+        matches = [n for n in root.iter("node") if n.get("package") == PACKAGE
+                   and (n.get("content-desc") or "").startswith(label + ": ")]
+        assert len(matches) == 1, label
+        assert (matches[0].get("text") or "").endswith("/" + maximum), label
+        assert bounds(matches[0])[3] <= bounds(node(root, "Свет"))[1], "Card overlaps seal"
+    assert find_all(root, "Активные эффекты")
+    print("PASS: one original portrait card, live entity numbers, 10-card presentation reserve, central seal unobstructed.", flush=True)
     tap(root, "Меню")
     snapshot(expected=BOOK)
     print("PASS: original player HUD, exact 8 physical pixels, right medallion gap, resource numbers and menu return.", flush=True)

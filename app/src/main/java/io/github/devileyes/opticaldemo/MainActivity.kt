@@ -7,15 +7,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Path
-import android.content.res.ColorStateList
 import android.view.Gravity
 import android.widget.ImageButton
 import android.widget.ImageView
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import io.github.devileyes.opticaldemo.game.Pool
 import io.github.devileyes.opticaldemo.game.CastManaLedger
-import io.github.devileyes.opticaldemo.game.Resources
 import io.github.devileyes.opticaldemo.game.ActiveEffectStatus
 import io.github.devileyes.opticaldemo.game.SpellCatalog
 import android.os.Bundle
@@ -81,7 +78,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var artMenu: ArtMenuView
     private lateinit var grimoire: GrimoireView
     private lateinit var infoSection: LinearLayout
-    private lateinit var entityBars: LinearLayout
+    private lateinit var entityCard: EntityPortraitCard
     private lateinit var playerResourceBars: PlayerResourceBars
     private val playerAmounts = mutableListOf<TextView>()
     private lateinit var effectRows: LinearLayout
@@ -579,13 +576,20 @@ class MainActivity : ComponentActivity() {
         }
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(3), dp(8), dp(3))
-            setBackgroundColor(0xe01a222b.toInt())
+            setPadding(dp(4), dp(2), dp(4), 0)
+            setBackgroundColor(Color.TRANSPARENT)
         }
-        top.addView(label().apply { text = "Сущность · Рысьминог"; textSize = 14f })
-        entityBars = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        top.addView(entityBars)
-        top.addView(label().apply { text = "Активные эффекты"; textSize = 12f })
+        entityCard = EntityPortraitCard(this, "Рысьминог", "portrait/rysminog.png", "Портрет Рысьминога")
+        val portraits = EntityPortraitStrip(this)
+        portraits.setCards(listOf(entityCard))
+        top.addView(portraits, LinearLayout.LayoutParams(-1, -2))
+        top.addView(label().apply {
+            text = "Активные эффекты"
+            textSize = 12f
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(4), 0, dp(4), 0)
+            setShadowLayer(dp(1).toFloat(), 0f, 1f, Color.BLACK)
+        })
         effectRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         effectScroll = ScrollView(this).apply {
             addView(effectRows, FrameLayout.LayoutParams(-1, -2))
@@ -796,7 +800,7 @@ class MainActivity : ComponentActivity() {
 
     private fun renderHud() {
         val selected = world.selected
-        renderBars(entityBars, selected?.resources)
+        entityCard.render(selected?.resources)
         renderPlayerHud()
         renderEffectRows(selected?.activeEffects.orEmpty())
     }
@@ -818,43 +822,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun renderBars(panel: LinearLayout, values: Resources?) {
-        panel.removeAllViews()
-        fun addBar(name: String, pool: Pool?, tint: Int, halfUnits: Boolean = false) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            fun textLabel(value: String) = TextView(this).apply {
-                text = value
-                textSize = 12f
-                setTextColor(0xfff5e8c7.toInt())
-                gravity = Gravity.CENTER_VERTICAL
-                setSingleLine(true)
-            }
-            fun number(value: Int): String =
-                if (!halfUnits) value.toString() else (value / 2).toString() + if (value % 2 == 0) "" else ",5"
-            val caption = textLabel(name)
-            row.addView(caption, LinearLayout.LayoutParams(dp(66), dp(22)))
-            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = (pool?.maximum ?: 0).coerceAtLeast(1)
-                progress = pool?.current ?: 0
-                progressTintList = ColorStateList.valueOf(tint)
-                progressBackgroundTintList = ColorStateList.valueOf(0xff3d4149.toInt())
-                contentDescription = name
-            }
-            row.addView(bar, LinearLayout.LayoutParams(0, dp(12), 1f))
-            val amount = textLabel(pool?.let { number(it.current) + "/" + number(it.maximum) } ?: "—").apply {
-                gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            }
-            row.addView(amount, LinearLayout.LayoutParams(dp(70), dp(22)))
-            panel.addView(row)
-        }
-        addBar("Здоровье", values?.health, 0xffb83c3c.toInt())
-        addBar("Щит", values?.shield, 0xffd6a74f.toInt())
-        addBar("Прана", values?.manaHalf, 0xff70b9d2.toInt(), true)
-    }
-
     private fun renderEffectRows(effects: List<ActiveEffectStatus>) {
         effectRows.removeAllViews()
         val active = effects.filter { it.remainingMillis > 0L }
@@ -864,6 +831,7 @@ class MainActivity : ComponentActivity() {
                 textSize = 12f
                 setTextColor(0xfff5e8c7.toInt())
                 setPadding(dp(4), 0, dp(4), 0)
+                setShadowLayer(dp(1).toFloat(), 0f, 1f, Color.BLACK)
             }, LinearLayout.LayoutParams(-1, dp(22)))
         }
         if (active.isEmpty()) line("Нет активных эффектов")
