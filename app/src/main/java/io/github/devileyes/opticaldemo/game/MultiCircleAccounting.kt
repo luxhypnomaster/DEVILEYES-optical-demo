@@ -81,6 +81,18 @@ class MultiCircleAccounting {
         return previousCircles + last
     }
 
+    /** Consume a completed and externally approved candidate once.
+     * The caller resolves compatibility and all effects; this method only
+     * transfers the accounted circles and closes the debit journal.
+     */
+    fun takeApprovedCompletion(recognized: SpellDefinition): List<AccountedCircle>? {
+        val result = completedCandidate(recognized) ?: return null
+        closed = true
+        buffered.clear()
+        spentHalf = 0
+        return result
+    }
+
     /** Explicit ordinary failure only. Special exceptions, overflow policy,
      * exit and defeat are intentionally outside this calculation.
      * Refuse to settle when the refund cannot fit: no invented spill rule.

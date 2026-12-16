@@ -71,12 +71,32 @@ class MultiCircleAccountingTest {
         assertEquals(328, pool.current)
     }
 
+    @Test fun approvedCompletionConsumesOnlyOnceWithoutChangingPools() {
+        val ledger = MultiCircleAccounting()
+        var pool = ledger.start(Pool(100,100))!!
+        repeat(5) { pool = ledger.acceptPaidElement(pool)!! }
+        pool = ledger.reserveApprovedNext(pool, single)!!
+        assertNull(ledger.takeApprovedCompletion(single))
+        repeat(5) { pool = ledger.acceptPaidElement(pool)!! }
+        val completed = ledger.takeApprovedCompletion(single)!!
+        assertEquals(listOf(14,28), completed.map { it.spentHalf })
+        assertEquals(58, pool.current)
+        assertEquals(0, ledger.spentHalf)
+        assertTrue(ledger.previousCircles.isEmpty())
+        assertNull(ledger.takeApprovedCompletion(single))
+        assertNull(ledger.settleOrdinaryFailure(pool))
+        assertNull(ledger.reserveApprovedNext(pool, single))
+        assertNull(ledger.acceptPaidElement(pool))
+        assertNull(ledger.start(pool))
+    }
+
     @Test fun overflowRemainsUnresolvedRatherThanInventingSettlement() {
         val ledger = MultiCircleAccounting()
         val pool = ledger.start(Pool(20,20))!!
         assertNull(ledger.settleOrdinaryFailure(Pool(20,20)))
         assertEquals(4, ledger.spentHalf)
-        assertEquals(18, pool.current)
-        assertEquals(20, ledger.settleOrdinaryFailure(Pool(18,20))!!.current)
+        assertEquals(16, pool.current) // 20 half-units minus 4 half-units.
+        assertEquals(18, ledger.settleOrdinaryFailure(pool)!!.current) // exact 50% refund.
+        assertNull(ledger.settleOrdinaryFailure(pool))
     }
 }
