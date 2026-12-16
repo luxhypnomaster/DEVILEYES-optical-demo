@@ -10,11 +10,9 @@ import android.graphics.Path
 import android.view.Gravity
 import android.widget.ImageButton
 import android.widget.ImageView
-import android.widget.ScrollView
+import android.widget.HorizontalScrollView
 import io.github.devileyes.opticaldemo.game.Pool
 import io.github.devileyes.opticaldemo.game.CastManaLedger
-import io.github.devileyes.opticaldemo.game.ActiveEffectStatus
-import io.github.devileyes.opticaldemo.game.SpellCatalog
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -81,8 +79,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var entityCard: EntityPortraitCard
     private lateinit var playerResourceBars: PlayerResourceBars
     private val playerAmounts = mutableListOf<TextView>()
-    private lateinit var effectRows: LinearLayout
-    private lateinit var effectScroll: ScrollView
+    private lateinit var entityMiniBars: EntityMiniBars
+    private lateinit var entityEffects: HudEffectBadges
+    private lateinit var playerEffects: HudEffectBadges
     private var sessionAnchorMs: Long? = null
     private var feedbackEpoch = 0L
     private val feedbackPreferences by lazy { getSharedPreferences("interface_feedback", MODE_PRIVATE) }
@@ -139,9 +138,8 @@ class MainActivity : ComponentActivity() {
     private fun advanceSession(now: Long) {
         val anchor = sessionAnchorMs ?: return
         val before = world
-        val previousEffects = before.selected?.activeEffects.orEmpty().map {
-            it.spellId to ((it.remainingMillis + 999L) / 1000L)
-        }
+        val previousEffects = HudReadout.effects(before.selected?.activeEffects.orEmpty())
+        val previousPlayerEffects = HudReadout.effects(session.playerEffects)
         val previousDamageEvents = session.playerDamageEvents
         val previousPhase = session.scene.phase
         session.advance((now - anchor).coerceAtLeast(0L), clock.active)
@@ -166,11 +164,9 @@ class MainActivity : ComponentActivity() {
             return
         }
         renderSceneArtwork()
-        val effects = world.selected?.activeEffects.orEmpty().map {
-            it.spellId to ((it.remainingMillis + 999L) / 1000L)
-        }
+        val effects = HudReadout.effects(world.selected?.activeEffects.orEmpty())
         if (before.player != world.player || before.selected?.resources != world.selected?.resources ||
-            previousEffects != effects) renderHud()
+            previousEffects != effects || previousPlayerEffects != HudReadout.effects(session.playerEffects)) renderHud()
     }
     private val regenTick = object : Runnable {
         override fun run() {
@@ -583,18 +579,22 @@ class MainActivity : ComponentActivity() {
         val portraits = EntityPortraitStrip(this)
         portraits.setCards(listOf(entityCard))
         top.addView(portraits, LinearLayout.LayoutParams(-1, -2))
-        top.addView(label().apply {
-            text = "Активные эффекты"
-            textSize = 12f
-            setBackgroundColor(Color.TRANSPARENT)
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), 0, dp(4), 0)
-            setShadowLayer(dp(1).toFloat(), 0f, 1f, Color.BLACK)
-        })
-        effectRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        effectScroll = ScrollView(this).apply {
-            addView(effectRows, FrameLayout.LayoutParams(-1, -2))
         }
-        top.addView(effectScroll, LinearLayout.LayoutParams(-1, dp(24)))
+        entityMiniBars = EntityMiniBars(this)
+        statusRow.addView(entityMiniBars, LinearLayout.LayoutParams(dp(48), dp(18)))
+        entityEffects = HudEffectBadges(this, "Эффекты существа", false)
+        val effectScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(entityEffects, FrameLayout.LayoutParams(-2, -1))
+        }
+        statusRow.addView(effectScroll, LinearLayout.LayoutParams(0, dp(26), 1f).apply {
+            leftMargin = dp(6)
+        })
+        top.addView(statusRow, LinearLayout.LayoutParams(-1, dp(26)))
         layout.addView(top)
         // The entire seal is an on-screen puzzle, independent of the preview.
         seal = SealHud(this, draft, { principle ->
@@ -657,6 +657,7 @@ class MainActivity : ComponentActivity() {
         // Keep the seal and all its touch regions intact. The thin display-only
         // overlay is laid out within the existing free gap between right medallions.
         playerResourceBars = PlayerResourceBars(this)
+        playerEffects = HudEffectBadges(this, "Эффекты игрока", true)
         val sealLayers = object : FrameLayout(this) {
             override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
                 super.onLayout(changed, l, t, r, b)
@@ -677,6 +678,23 @@ class MainActivity : ComponentActivity() {
                 } else {
                     playerResourceBars.layout(0, 0, 0, 0)
                 }
+                // Mirror the display-only resource overlay on the left. Never resize the seal.
+                val leftUpper = seal.medallionBoundsAt(0)
+                val leftLower = seal.medallionBoundsAt(2)
+                if (leftUpper != null && leftLower != null && width > 0) {
+                    val gapTop = kotlin.math.ceil(leftUpper.bottom).toInt()
+                    val gapBottom = kotlin.math.floor(leftLower.top).toInt()
+                    val badgeWidth = minOf(dp(48), leftUpper.width().toInt(), width).coerceAtLeast(0)
+                    val badgeHeight = minOf(dp(72), (gapBottom - gapTop).coerceAtLeast(0))
+                    val x = minOf(leftUpper.left, leftLower.left).toInt().coerceIn(0, width - badgeWidth)
+                    val y = gapTop + (gapBottom - gapTop - badgeHeight) / 2
+                    playerEffects.measure(
+                        View.MeasureSpec.makeMeasureSpec(badgeWidth, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(badgeHeight, View.MeasureSpec.EXACTLY))
+                    playerEffects.layout(x, y, x + badgeWidth, y + badgeHeight)
+                } else {
+                    playerEffects.layout(0, 0, 0, 0)
+                }
             }
         }
         rysminogScene = RysminogSceneView(this)
@@ -696,6 +714,7 @@ class MainActivity : ComponentActivity() {
         // Owner: personal contour is the top decorative layer; blue remains unchanged.
         sealLayers.addView(personalHalo, FrameLayout.LayoutParams(-1, -1))
         sealLayers.addView(playerResourceBars, FrameLayout.LayoutParams(PlayerResourceBars.WIDTH_PX, 0))
+        sealLayers.addView(playerEffects, FrameLayout.LayoutParams(0, 0))
         layout.addView(sealLayers, LinearLayout.LayoutParams(-1, 0, 1f))
         formula = label().apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -802,7 +821,9 @@ class MainActivity : ComponentActivity() {
         val selected = world.selected
         entityCard.render(selected?.resources)
         renderPlayerHud()
-        renderEffectRows(selected?.activeEffects.orEmpty())
+        entityMiniBars.render(selected?.resources)
+        entityEffects.render(HudReadout.effects(selected?.activeEffects.orEmpty()))
+        playerEffects.render(HudReadout.effects(session.playerEffects))
     }
 
     private fun renderPlayerHud() {
@@ -819,29 +840,6 @@ class MainActivity : ComponentActivity() {
                 view.text = amount
                 view.contentDescription = names[index] + ": " + amount
             }
-        }
-    }
-
-    private fun renderEffectRows(effects: List<ActiveEffectStatus>) {
-        effectRows.removeAllViews()
-        val active = effects.filter { it.remainingMillis > 0L }
-        fun line(value: String) {
-            effectRows.addView(TextView(this).apply {
-                text = value
-                textSize = 12f
-                setTextColor(0xfff5e8c7.toInt())
-                setPadding(dp(4), 0, dp(4), 0)
-                setShadowLayer(dp(1).toFloat(), 0f, 1f, Color.BLACK)
-            }, LinearLayout.LayoutParams(-1, dp(22)))
-        }
-        if (active.isEmpty()) line("Нет активных эффектов")
-        else active.forEach { effect ->
-            val name = SpellCatalog.definitions.first { it.id == effect.spellId }.displayName
-            val seconds = effect.remainingMillis / 1000L + if (effect.remainingMillis % 1000L == 0L) 0L else 1L
-            line(name + " · " + seconds + " с")
-        }
-        effectScroll.layoutParams = effectScroll.layoutParams.apply {
-            height = dp(active.size.coerceIn(1, 3) * 22)
         }
     }
 

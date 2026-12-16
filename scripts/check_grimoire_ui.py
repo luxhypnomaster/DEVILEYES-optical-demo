@@ -376,7 +376,17 @@ def main():
         assert len(matches) == 1, label
         assert (matches[0].get("text") or "").endswith("/" + maximum), label
         assert bounds(matches[0])[3] <= bounds(node(root, "Свет"))[1], "Card overlaps seal"
-    assert find_all(root, "Активные эффекты")
+    mini = bounds(node(root, "Шкалы существа"))
+    assert mini[2] > mini[0] and mini[3] <= bounds(node(root, "Свет"))[1]
+    assert portrait[3] <= mini[1], "Mini bars overlap portrait"
+    entity_effects = bounds(node(root, "Эффекты существа: нет"))
+    assert mini[2] <= entity_effects[0] and entity_effects[3] <= bounds(node(root, "Свет"))[1]
+    player_effects = bounds(node(root, "Эффекты игрока: нет"))
+    death = bounds(node(root, "Смерть"))
+    darkness = bounds(node(root, "Тьма"))
+    assert death[3] <= player_effects[1] < player_effects[3] <= darkness[1]
+    assert player_effects[0] == min(death[0], darkness[0])
+    print("PASS: original creature mini-bars, distinct entity/player effect indicators, no medallion overlap.", flush=True)
     print("PASS: one original portrait card, live entity numbers, 10-card presentation reserve, central seal unobstructed.", flush=True)
     tap(root, "Меню")
     snapshot(expected=BOOK)
