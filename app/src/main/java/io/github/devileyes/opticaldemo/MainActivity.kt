@@ -644,6 +644,9 @@ class MainActivity : ComponentActivity() {
                 if (accepted) acknowledge(InterfaceEvent.ELEMENT_ACCEPTED)
                 seal.refresh()
                 updateFormulaConfirmation()
+                if (accepted && (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                    android.util.Log.d("DEVILEYES-Formula", "visit element=$element ready=${confirmFormulaButton.isEnabled}")
+                }
             }
             accepted
         })

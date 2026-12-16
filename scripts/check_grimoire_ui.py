@@ -428,13 +428,33 @@ def main():
     # Five distinct nodes and the free closure, then two confirmation taps.
     # Single shell round trip avoids uiautomator's idle wait inside the 5s clock.
     points = [center(node(root, "Свет"))] + [vertex(i) for i in (0, 2, 4, 1, 3, 0)] + [confirm, confirm]
-    adb("shell", " && ".join("cmd input tap %d %d" % point for point in points))
-    # Do not request UIAutomator idle while the effect countdown is changing.
-    # Capture actual pixels immediately, and use the post-commit debug record
-    # (including the real rendered HUD contentDescription) for transient state.
-    (output / "formula-early-immediate.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+    def visit_logs():
+        return [line for line in adb("logcat", "-d", "-s", "DEVILEYES-Formula:D", "*:S").splitlines()
+                if "visit element=" in line]
+    before_visits = visit_logs()
+    # Give the main looper time to process each distinct DOWN/UP pair and
+    # update the button before the next tap. The sequence remains below 5s.
+    # No game clock manipulation and no direct calls to game methods.
+    commands = []
+    for index, point in enumerate(points):
+        commands.append("cmd input tap %d %d" % point)
+        if index < len(points) - 1:
+            commands.append("sleep 0.30" if index == 0 else "sleep 0.18")
+    adb("shell", " && ".join(commands))
+    # Input injection returning does not guarantee completion callbacks have
+    # executed. Poll the log rather than waiting for the UI to become idle.
+    end = time.monotonic() + 6.0
     immediate = completion_logs()
+    while len(immediate) == len(before_completions) and time.monotonic() < end:
+        time.sleep(0.10)
+        immediate = completion_logs()
+    (output / "formula-early-immediate.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
     (output / "formula-completion-immediate.txt").write_text("\n".join(immediate) + "\n", encoding="utf-8")
+    visits = visit_logs()[len(before_visits):]
+    (output / "formula-visits.txt").write_text("\n".join(visits) + "\n", encoding="utf-8")
+    accepted = [re.search(r"visit element=(\w+)", line).group(1) for line in visits]
+    assert accepted == ["AETHER", "FIRE", "AIR", "WATER", "EARTH", "AETHER"], visits
+    assert "ready=true" in visits[-1], visits
     assert immediate[:len(before_completions)] == before_completions
     new = immediate[len(before_completions):]
     assert len(new) == 1, new
