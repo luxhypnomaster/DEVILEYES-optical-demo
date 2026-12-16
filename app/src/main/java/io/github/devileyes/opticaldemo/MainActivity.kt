@@ -36,10 +36,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.devileyes.opticaldemo.game.FormulaPreview
 import io.github.devileyes.opticaldemo.game.VirtualSession
-import io.github.devileyes.opticaldemo.game.ScenePhase
-import io.github.devileyes.opticaldemo.game.ResourceCues
-import io.github.devileyes.opticaldemo.game.ResourceCue
-import io.github.devileyes.opticaldemo.game.SpellId
+import io.github.devileyes.opticaldemo.game.SceneSnapshot
 import io.github.devileyes.opticaldemo.game.Principle
 import io.github.devileyes.opticaldemo.game.CharacterProfile
 
@@ -84,6 +81,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var playerEffects: HudEffectBadges
     private var sessionAnchorMs: Long? = null
     private var feedbackEpoch = 0L
+    private var displayedHud: PresentationFrame.Hud? = null
     private val feedbackPreferences by lazy { getSharedPreferences("interface_feedback", MODE_PRIVATE) }
     private var hapticsEnabled: Boolean
         get() = feedbackPreferences.getBoolean("haptics", true)
@@ -120,53 +118,42 @@ class MainActivity : ComponentActivity() {
         else artMenu.updateSession(false)
     }
 
-    private fun renderSceneArtwork() {
-        val snapshot = session.scene
+    private fun capturePresentation(): PresentationFrame =
+        PresentationFrame(world, session.scene, HudReadout.effects(session.playerEffects), session.playerDamageEvents)
+
+    private fun renderSceneArtwork(snapshot: SceneSnapshot = session.scene) {
         val portrait = plasmaPortrait.renderScene(snapshot, rysminogScene, foreground && gameVisible)
         rysminogScene.renderScene(snapshot, portrait)
     }
-    private fun syncAudioContext() {
-        if (::audio.isInitialized) audio.context(AudioRules.context(gameVisible, session.scene.phase))
+    private fun syncAudioContext(snapshot: SceneSnapshot = session.scene) {
+        if (::audio.isInitialized) audio.context(AudioRules.context(gameVisible, snapshot.phase))
     }
 
-    private fun emitAudioChanges(before: io.github.devileyes.opticaldemo.game.GameWorld) {
-        if (::audio.isInitialized && gameVisible && foreground) {
-            AudioRules.events(before, world).forEach(audio::event)
+    /** One presentation dispatch for each committed transition, never from a redraw. */
+    private fun publishPresentation(before: PresentationFrame,
+                                    action: PresentationAction = PresentationAction.Update,
+                                    afterPayment: PresentationFrame = before) {
+        val after = capturePresentation()
+        val visible = gameVisible && foreground
+        val plan = PresentationSync.plan(before, after, action, afterPayment, visible)
+        renderHud(after)
+        syncAudioContext(after.scene)
+        if (!session.playerDefeated) renderSceneArtwork(after.scene)
+        if (visible) {
+            plan.sounds.forEach(audio::event)
+            if (plan.playerDamage) acknowledgePlayerDamage()
+            plan.feedback?.let(::acknowledge)
+            if (screenEffectEnabled) plan.cue?.let(resourceTint::showCue)
         }
     }
 
     private fun advanceSession(now: Long) {
         val anchor = sessionAnchorMs ?: return
-        val before = world
-        val previousEffects = HudReadout.effects(before.selected?.activeEffects.orEmpty())
-        val previousPlayerEffects = HudReadout.effects(session.playerEffects)
-        val previousDamageEvents = session.playerDamageEvents
-        val previousPhase = session.scene.phase
+        val before = capturePresentation()
         session.advance((now - anchor).coerceAtLeast(0L), clock.active)
         sessionAnchorMs = now
-        emitAudioChanges(before)
-        if (gameVisible && foreground && before.selectedId != null && before.selectedId == world.selectedId) {
-            val nextPhase = session.scene.phase
-            if (previousPhase != ScenePhase.EXILED && nextPhase == ScenePhase.EXILED)
-                audio.event("creature_despawned")
-            else if (previousPhase == ScenePhase.EXILED && nextPhase == ScenePhase.SPAWN)
-                audio.event("creature_spawned")
-        }
-        syncAudioContext()
-        if (session.playerDamageEvents != previousDamageEvents) {
-            acknowledgePlayerDamage()
-            // Existing bounded edge tint, not a hardware flash.
-            if (screenEffectEnabled)
-                ResourceCues.forChange(before.player, world.player)?.let { resourceTint.showCue(it) }
-        }
-        if (session.playerDefeated) {
-            completeDefeatedSession()
-            return
-        }
-        renderSceneArtwork()
-        val effects = HudReadout.effects(world.selected?.activeEffects.orEmpty())
-        if (before.player != world.player || before.selected?.resources != world.selected?.resources ||
-            previousEffects != effects || previousPlayerEffects != HudReadout.effects(session.playerEffects)) renderHud()
+        publishPresentation(before)
+        if (session.playerDefeated) completeDefeatedSession()
     }
     private val regenTick = object : Runnable {
         override fun run() {
@@ -196,22 +183,11 @@ class MainActivity : ComponentActivity() {
             if (clock.finishIfDue(now)) {
                 val spell = draft.resolve()
                 formula.text = if (spell != null) getString(R.string.game_formula_found, spell.displayName, spell.manaCost) else getString(R.string.game_formula_unknown)
-                setPlayerMana(castMana.settle(world.player.manaHalf, spell != null))
-                if (spell != null) {
-                    val beforeWorld = world
-                    val before = world.player
-                    session.apply(spell.id)
-                    emitAudioChanges(beforeWorld)
-                    audio.event(AudioRules.spellSound(spell.id, beforeWorld, world))
-                    syncAudioContext()
-                    acknowledge(InterfaceEvent.PUZZLE_COMPLETE)
-                    if (screenEffectEnabled) {
-                        val cue = ResourceCues.forChange(before, world.player,
-                            spell.id == SpellId.FLOW || spell.id == SpellId.LEECH) ?: ResourceCue.PUZZLE_SUCCESS
-                        resourceTint.showCue(cue)
-                    }
-                    renderSceneArtwork()
-                } else audio.event("spell_interrupted")
+                val before = capturePresentation()
+                session.setPlayerMana(castMana.settle(world.player.manaHalf, spell != null))
+                val afterPayment = capturePresentation()
+                if (spell != null) session.apply(spell.id)
+                publishPresentation(before, PresentationAction.Formula(spell?.id), afterPayment)
                 centralVfx.finishAttempt(spell != null, now)
                 draft.clear()
                 seal.clearTrace()
@@ -628,7 +604,6 @@ class MainActivity : ComponentActivity() {
                 } else if (draft.canAddPaidElement(element)) {
                     if (castMana.canPay(world.player.manaHalf, 2) && draft.add(element)) {
                         setPlayerMana(castMana.pay(world.player.manaHalf, 2))
-                        renderPlayerHud()
                         accepted = true
                     }
                 } else {
@@ -644,14 +619,9 @@ class MainActivity : ComponentActivity() {
         }
         seal.onCenterTap = {
             advanceSession(SystemClock.elapsedRealtime())
+            val before = capturePresentation()
             val absorbed = gameVisible && foreground && session.tryAbsorb()
-            if (absorbed) {
-                audio.event("plasma_absorption")
-                syncAudioContext()
-                acknowledge(InterfaceEvent.COLLECTION)
-                renderSceneArtwork()
-                renderHud()
-            }
+            if (absorbed) publishPresentation(before, PresentationAction.Collection)
             absorbed
         }
         // Keep the seal and all its touch regions intact. The thin display-only
@@ -812,22 +782,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setPlayerMana(pool: Pool) {
-        val before = world
+        val before = capturePresentation()
         session.setPlayerMana(pool)
-        emitAudioChanges(before)
+        publishPresentation(before)
     }
 
-    private fun renderHud() {
-        val selected = world.selected
-        entityCard.render(selected?.resources)
-        renderPlayerHud()
-        entityMiniBars.render(selected?.resources)
-        entityEffects.render(HudReadout.effects(selected?.activeEffects.orEmpty()))
-        playerEffects.render(HudReadout.effects(session.playerEffects))
+    private fun renderHud(frame: PresentationFrame = capturePresentation()) {
+        val hud = frame.hud
+        if (displayedHud == hud) return
+        displayedHud = hud
+        entityCard.render(hud.entity)
+        renderPlayerHud(hud.player)
+        entityMiniBars.render(hud.entity)
+        entityEffects.render(hud.entityEffects)
+        playerEffects.render(hud.playerEffects)
     }
 
-    private fun renderPlayerHud() {
-        val values = world.player
+    private fun renderPlayerHud(values: io.github.devileyes.opticaldemo.game.Resources) {
         playerResourceBars.render(values)
         fun number(value: Int, halfUnits: Boolean): String =
             if (!halfUnits) value.toString() else (value / 2).toString() + if (value % 2 == 0) "" else ",5"
