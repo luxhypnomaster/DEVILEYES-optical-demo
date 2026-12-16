@@ -15,6 +15,7 @@ import io.github.devileyes.opticaldemo.game.FormulaPreview
 import io.github.devileyes.opticaldemo.game.VisitRings
 import io.github.devileyes.opticaldemo.game.ScreenVisitGate
 import io.github.devileyes.opticaldemo.game.CollectionTouch
+import io.github.devileyes.opticaldemo.game.VirtualCenterTap
 import io.github.devileyes.opticaldemo.game.Principle
 import kotlin.math.cos
 import kotlin.math.sin
@@ -47,11 +48,15 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     var onPrincipleVisualChanged: (() -> Unit)? = null
     var onCenterTap: (() -> Boolean)? = null
     var canCenterTap: (() -> Boolean)? = null
-    private val collectionTouch = CollectionTouch()
+    var onConfirmTap: (() -> Boolean)? = null
+    var canConfirmTap: (() -> Boolean)? = null
+    private val centerTouch = VirtualCenterTap()
     private var centerStartX = 0f
     private var centerStartY = 0f
     private fun inCenter(x: Float, y: Float): Boolean = side > 0f &&
-        hypot((x - width / 2f).toDouble(), (y - height / 2f).toDouble()) <= side * .14f
+        hypot((x - width / 2f).toDouble(), (y - height / 2f).toDouble()) <= side * VirtualCenterTap.COLLECTION_RADIUS
+    private fun inConfirmationCenter(x: Float, y: Float): Boolean = side > 0f &&
+        hypot((x - width / 2f).toDouble(), (y - height / 2f).toDouble()) <= side * VirtualCenterTap.CONFIRM_RADIUS
 
     init {
         setWillNotDraw(false)
@@ -154,7 +159,7 @@ class SealHud(context: Context, private val draft: FormulaPreview,
         invalidate()
     }
     fun endStroke() {
-        collectionTouch.clear()
+        centerTouch.clear()
         pointer = -1
         visitGate.endStroke()
         last = null
@@ -200,12 +205,13 @@ class SealHud(context: Context, private val draft: FormulaPreview,
         }
     }
     private fun routeSample(x: Float, y: Float) {
-        val wasTap = collectionTouch.route == CollectionTouch.Route.TAP
+        val wasTap = centerTouch.route == CollectionTouch.Route.TAP
         val moved = wasTap &&
-            hypot((x - centerStartX).toDouble(), (y - centerStartY).toDouble()) >
-                android.view.ViewConfiguration.get(context).scaledTouchSlop
-        if (collectionTouch.move(moved, draft.active) == CollectionTouch.Route.DRAW) {
-            // A center-start drag is still a normal formula stroke, not collection.
+            (hypot((x - centerStartX).toDouble(), (y - centerStartY).toDouble()) >
+                android.view.ViewConfiguration.get(context).scaledTouchSlop ||
+                (centerTouch.pending == VirtualCenterTap.Action.CONFIRM && !inConfirmationCenter(x, y)))
+        if (centerTouch.move(moved, draft.active) == CollectionTouch.Route.DRAW) {
+            // A center-start drag is still a normal formula stroke, never a confirmation.
             if (wasTap) sample(centerStartX, centerStartY)
             moveToSample(x, y)
         }
@@ -214,8 +220,10 @@ class SealHud(context: Context, private val draft: FormulaPreview,
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                val route = collectionTouch.begin(
-                    canCenterTap?.invoke() == true && inCenter(event.x, event.y), draft.active)
+                val route = centerTouch.begin(
+                    confirmEligible = canConfirmTap?.invoke() == true && inConfirmationCenter(event.x, event.y),
+                    collectionEligible = canCenterTap?.invoke() == true && inCenter(event.x, event.y),
+                    drawingActive = draft.active)
                 if (route == CollectionTouch.Route.IGNORE) return false
                 pointer = event.getPointerId(0)
                 parent?.requestDisallowInterceptTouchEvent(true)
@@ -235,10 +243,17 @@ class SealHud(context: Context, private val draft: FormulaPreview,
             MotionEvent.ACTION_UP -> {
                 if (pointer >= 0) {
                     routeSample(event.x, event.y)
-                    if (collectionTouch.route == CollectionTouch.Route.TAP) {
-                        val valid = inCenter(event.x, event.y) && canCenterTap?.invoke() == true
-                        if (valid && onCenterTap?.invoke() == true) performClick()
-                    } else if (collectionTouch.route == CollectionTouch.Route.DRAW) {
+                    if (centerTouch.route == CollectionTouch.Route.TAP) {
+                        val action = centerTouch.take(
+                            confirmEligible = inConfirmationCenter(event.x, event.y) && canConfirmTap?.invoke() == true,
+                            collectionEligible = inCenter(event.x, event.y) && canCenterTap?.invoke() == true)
+                        val accepted = when (action) {
+                            VirtualCenterTap.Action.CONFIRM -> onConfirmTap?.invoke() == true
+                            VirtualCenterTap.Action.COLLECT -> onCenterTap?.invoke() == true
+                            null -> false
+                        }
+                        if (accepted) performClick()
+                    } else if (centerTouch.route == CollectionTouch.Route.DRAW) {
                         last?.let { ink?.lineTo(it.x, it.y) }
                         performClick()
                     }
@@ -246,7 +261,7 @@ class SealHud(context: Context, private val draft: FormulaPreview,
                 endStroke()
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                if (collectionTouch.route == CollectionTouch.Route.TAP) endStroke()
+                if (centerTouch.route == CollectionTouch.Route.TAP) endStroke()
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 if (event.getPointerId(event.actionIndex) == pointer) endStroke()

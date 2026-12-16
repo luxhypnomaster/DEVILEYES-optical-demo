@@ -17,8 +17,6 @@
     <string name="game_lamp_enable">Фонарик: вкл.</string>
     <string name="game_lamp_disable">Фонарик: выкл.</string>
     <string name="game_formula_drawing">Нарисуйте виртуальную фигуру</string>
-    <string name="game_formula_confirm">Подтвердить</string>
-    <string name="game_formula_confirm_description">Подтвердить формулу</string>
     <string name="game_menu">Меню</string>
     <string name="game_start">Начать игру</string>
     <string name="game_resume">Вернуться в игру</string>

@@ -188,7 +188,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Both the existing deadline and the explicit screen button consume the same clock. */
+    /** The existing deadline and a deliberate local screen tap consume the same clock. */
     private fun finishFormula(now: Long, early: Boolean): Boolean {
         if (!gameVisible || !foreground || session.playerDefeated) return false
         val completion = FormulaCompletion.take(clock, draft, now, early) ?: return false
@@ -216,18 +216,15 @@ class MainActivity : ComponentActivity() {
             val active = session.playerEffects.joinToString(",") { "${it.spellId}:${it.remainingMillis}" }
             android.util.Log.d("DEVILEYES-Formula", "finish mode=$mode recognized=${spell != null}" +
                 " spell=${spell?.id} active=$active hud=$hudEffects" +
-                " enabled=${confirmFormulaButton.isEnabled} ledger=${castMana.spentHalf}" +
+                " enabled=${canConfirmFormula()} ledger=${castMana.spentHalf}" +
                 " manaHalf=${world.player.manaHalf.current}")
         }
         return true
     }
 
-    private fun updateFormulaConfirmation(now: Long = SystemClock.elapsedRealtime()) {
-        val enabled = gameVisible && foreground && !session.playerDefeated &&
+    private fun canConfirmFormula(now: Long = SystemClock.elapsedRealtime()): Boolean =
+        gameVisible && foreground && !session.playerDefeated &&
             FormulaCompletion.canConfirm(clock, draft, now)
-        confirmFormulaButton.isEnabled = enabled
-        confirmFormulaButton.alpha = if (enabled) 1f else .45f
-    }
 
     private lateinit var previewView: PreviewView
     private lateinit var rysminogScene: RysminogSceneView
@@ -237,7 +234,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var centralVfx: CentralVfxView
     private lateinit var plasmaPortrait: PlasmaPortraitView
     private lateinit var formula: TextView
-    private lateinit var confirmFormulaButton: Button
     private lateinit var cameraStatus: TextView
     private lateinit var cameraButton: Button
     private lateinit var lampButton: Button
@@ -532,7 +528,6 @@ class MainActivity : ComponentActivity() {
         }
         val now = SystemClock.elapsedRealtime()
         castRing.render(clock.active, clock.progress(now), color)
-        updateFormulaConfirmation(now)
     }
 
     private fun renderGame() {
@@ -621,7 +616,6 @@ class MainActivity : ComponentActivity() {
                         // MVP-01 remains single-principle. No new billing rule for this invalid change.
                         draft.invalidateFormula()
                         seal.refresh()
-                        updateFormulaConfirmation()
                     }
                 }
             }
@@ -643,13 +637,19 @@ class MainActivity : ComponentActivity() {
                 }
                 if (accepted) acknowledge(InterfaceEvent.ELEMENT_ACCEPTED)
                 seal.refresh()
-                updateFormulaConfirmation()
                 if (accepted && (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-                    android.util.Log.d("DEVILEYES-Formula", "visit element=$element ready=${confirmFormulaButton.isEnabled}")
+                    android.util.Log.d("DEVILEYES-Formula", "visit element=$element ready=${canConfirmFormula()}")
                 }
             }
             accepted
         })
+        // Local virtual UI only; query current formula readiness at each tap boundary.
+        seal.canConfirmTap = { canConfirmFormula() }
+        seal.onConfirmTap = {
+            val now = SystemClock.elapsedRealtime()
+            advanceSession(now)
+            canConfirmFormula(now) && finishFormula(now, early = true)
+        }
         seal.canCenterTap = {
             gameVisible && foreground && session.canAbsorb
         }
@@ -754,30 +754,6 @@ class MainActivity : ComponentActivity() {
             numbers.addView(row, LinearLayout.LayoutParams(-1, dp(18)))
         }
         bottom.addView(numbers, LinearLayout.LayoutParams(0, -2, 1f))
-        confirmFormulaButton = Button(this).apply {
-            setText(R.string.game_formula_confirm)
-            contentDescription = getString(R.string.game_formula_confirm_description)
-            isAllCaps = false
-            textSize = 12f
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(dp(4), 0, dp(4), 0)
-            setTextColor(0xfff5e8c7.toInt())
-            setBackgroundColor(Color.TRANSPARENT)
-            isEnabled = false
-            alpha = .45f
-            // No second default haptic pulse: completion uses the existing acknowledgement.
-            isHapticFeedbackEnabled = false
-            setOnClickListener {
-                if (gameVisible && this@MainActivity.foreground && clock.active) {
-                    val now = SystemClock.elapsedRealtime()
-                    advanceSession(now)
-                    finishFormula(now, early = true)
-                    updateFormulaConfirmation()
-                }
-            }
-        }
-        bottom.addView(confirmFormulaButton, LinearLayout.LayoutParams(dp(112), dp(48)))
         val menuButton = ImageButton(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
             scaleType = ImageView.ScaleType.FIT_CENTER

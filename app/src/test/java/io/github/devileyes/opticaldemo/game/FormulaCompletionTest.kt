@@ -92,6 +92,24 @@ class FormulaCompletionTest {
         assertEquals(run(true), run(false))
     }
 
+    @Test fun readinessReturnsOnlyAfterTheNextContourIsRecognized() {
+        val clock = PuzzleClock()
+        val draft = completeDraft()
+        clock.start(0)
+        assertEquals(SpellId.MIRROR, draft.resolve()?.id)
+        assertTrue(FormulaCompletion.canConfirm(clock, draft, 100))
+        val continuation = listOf(Element.FIRE, Element.AIR, Element.WATER, Element.EARTH, Element.AETHER)
+        continuation.forEachIndexed { index, element ->
+            assertTrue(draft.add(element))
+            assertEquals(index == continuation.lastIndex, FormulaCompletion.canConfirm(clock, draft, 200L + index))
+        }
+        assertEquals(SpellId.EXORCISM, draft.resolve()?.id)
+        // The readiness predicate also resets for a new empty draft; this
+        // does not activate the future multi-circle transition policy.
+        draft.choose(Principle.LIFE)
+        assertFalse(FormulaCompletion.canConfirm(clock, draft, 300))
+    }
+
     @Test fun unfinishedSecondContourCannotConfirm() {
         val clock = PuzzleClock()
         val draft = completeDraft()

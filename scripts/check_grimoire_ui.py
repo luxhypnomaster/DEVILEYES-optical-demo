@@ -369,17 +369,14 @@ def main():
     assert bars[3] - bars[1] == min(nominal, seal_bounds[3] - seal_bounds[1]), "Resource rail height not doubled"
     assert abs(bars[1] + bars[3] - seal_bounds[1] - seal_bounds[3]) <= 1
     menu = bounds(node(root, "Меню"))
-    confirmation = node(root, "Подтвердить формулу")
-    assert confirmation.get("enabled") == "false", "Confirmation enabled without a formula"
-    confirm_bounds = bounds(confirmation)
-    assert confirm_bounds[2] <= menu[0] and confirm_bounds[1] >= life[3]
+    assert not find_all(root, "Подтвердить формулу") and not find_all(root, "Подтвердить"), "Old visible confirmation control remains"
     for label in ("Здоровье игрока", "Щит игрока", "Прана игрока"):
         matches = [n for n in root.iter("node") if n.get("package") == PACKAGE
                    and (n.get("content-desc") or "").startswith(label + ": ")]
         assert len(matches) == 1, label
         assert "/" in (matches[0].get("text") or ""), label
         number = bounds(matches[0])
-        assert number[2] <= confirm_bounds[0] and number[3] <= menu[3], "Numbers overlap controls"
+        assert number[2] <= menu[0] and number[3] <= menu[3], "Numbers overlap controls"
     assert menu[1] >= life[3], "Menu overlaps the central seal"
     # Wait for the existing creature to spawn; the card never fabricates resource values.
     root = snapshot("entity-portrait", "20/20")
@@ -414,9 +411,11 @@ def main():
     # A real screen input with no completed contour must leave confirmation disabled.
     tap(root, "Свет")
     root = snapshot("formula-incomplete", "Нарисуйте виртуальную фигуру")
-    assert node(root, "Подтвердить формулу").get("enabled") == "false"
+    assert not find_all(root, "Подтвердить формулу")
+    a,b,c,d = seal_bounds
+    adb("shell", "input", "tap", str((a+c)//2), str((b+d)//2))
     root = snapshot("formula-timeout", "Формула не распознана")
-    assert node(root, "Подтвердить формулу").get("enabled") == "false"
+    assert not find_all(root, "Подтвердить формулу")
     print("PASS: confirmation disabled without a recognized formula, existing automatic timeout retained.", flush=True)
     # Real touch input, isolated emulator only. The prior timeout and the new
     # drawing prompt occupy one text line; use the live SealHud hierarchy.
@@ -437,22 +436,29 @@ def main():
     def vertex(index):
         angle = -math.pi / 2 + index * 2 * math.pi / 5
         return round(cx + radius * math.cos(angle)), round(cy + radius * math.sin(angle))
-    confirm = center(node(root, "Подтвердить формулу"))
-    # Five distinct nodes and the free closure, then two confirmation taps.
-    # Single shell round trip avoids uiautomator's idle wait inside the 5s clock.
-    points = [center(node(root, "Свет"))] + [vertex(i) for i in (0, 2, 4, 1, 3, 0)] + [confirm, confirm]
+    confirm = (round(cx), round(cy))
+    # No visible button. Use only deliberate screen touches on the virtual puzzle.
+    points = [center(node(root, "Свет"))] + [vertex(i) for i in (0, 2, 4, 1, 3, 0)]
     def visit_logs():
         return [line for line in adb("logcat", "-d", "-s", "DEVILEYES-Formula:D", "*:S").splitlines()
                 if "visit element=" in line]
     before_visits = visit_logs()
     # Give the main looper time to process each distinct DOWN/UP pair and
-    # update the button before the next tap. The sequence remains below 5s.
+    # recognize each visit before the next tap. The sequence remains below 5s.
     # No game clock manipulation and no direct calls to game methods.
     commands = []
     for index, point in enumerate(points):
         commands.append("cmd input tap %d %d" % point)
         if index < len(points) - 1:
             commands.append("sleep 0.30" if index == 0 else "sleep 0.18")
+    # Probe outside the smaller area and a center-start drag that stays away
+    # from all vertices. Neither may confirm the recognized formula.
+    # A shell log marker distinguishes the probes from the final intentional tap.
+    outside = (round(cx + min(x2-x1, y2-y1) * .11), round(cy))
+    commands += ["sleep 0.18", "cmd input tap %d %d" % outside,
+                 "sleep 0.12", "cmd input swipe %d %d %d %d 160" % (*confirm, *outside),
+                 "sleep 0.18", "log -t DEVILEYES-Formula ui-gesture-probes-done",
+                 "cmd input tap %d %d" % confirm, "sleep 0.18", "cmd input tap %d %d" % confirm]
     adb("shell", " && ".join(commands))
     # Input injection returning does not guarantee completion callbacks have
     # executed. Poll the log rather than waiting for the UI to become idle.
@@ -472,6 +478,10 @@ def main():
     new = immediate[len(before_completions):]
     assert len(new) == 1, new
     record = new[0]
+    ordered = adb("logcat", "-d", "-s", "DEVILEYES-Formula:D", "*:S").splitlines()
+    markers = [i for i,line in enumerate(ordered) if "ui-gesture-probes-done" in line]
+    assert markers and ordered.index(record) > markers[-1], "Formula completed during gesture probes"
+    (output / "formula-gesture-order.txt").write_text("\n".join(ordered) + "\n", encoding="utf-8")
     assert "finish mode=early recognized=true spell=FLOW" in record, record
     assert "active=FLOW:30000" in record, record
     assert "hud=Эффекты игрока: 1" in record, record
@@ -482,9 +492,9 @@ def main():
     assert after_completions == immediate, after_completions
     # Late hierarchy is only a stable-result check; an expired effect is valid.
     root = snapshot("formula-after-original-deadline", "Результат виртуальной формулы: Поток · стоимость 7")
-    assert node(root, "Подтвердить формулу").get("enabled") == "false"
+    assert not find_all(root, "Подтвердить формулу") and not find_all(root, "Подтвердить")
     assert completion_logs() == immediate
-    print("PASS: real early confirmation, committed active effect and HUD readout, repeat tap and original deadline do not replay.", flush=True)
+    print("PASS: invisible local screen confirmation; off-center tap and center-start drag did not commit, deliberate tap applied once, repeat/deadline do not replay.", flush=True)
     tap(root, "Меню")
     snapshot(expected=BOOK)
     print("PASS: original player HUD, 24 physical pixels, doubled nominal height, separate rail, resource numbers and menu return.", flush=True)
