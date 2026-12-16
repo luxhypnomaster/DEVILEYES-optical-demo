@@ -754,7 +754,7 @@ class MainActivity : ComponentActivity() {
             // No second default haptic pulse: completion uses the existing acknowledgement.
             isHapticFeedbackEnabled = false
             setOnClickListener {
-                if (gameVisible && foreground && clock.active) {
+                if (gameVisible && this@MainActivity.foreground && clock.active) {
                     val now = SystemClock.elapsedRealtime()
                     advanceSession(now)
                     finishFormula(now, early = true)
