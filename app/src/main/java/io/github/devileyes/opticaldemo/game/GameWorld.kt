@@ -25,7 +25,8 @@ data class ActiveEffectStatus(val spellId: SpellId, val remainingMillis: Long) {
 data class Creature(
     val id: String,
     val resources: Resources,
-    val activeEffects: List<ActiveEffectStatus> = emptyList()
+    val activeEffects: List<ActiveEffectStatus> = emptyList(),
+    val kind: CreatureKind = CreatureKind.RYSMINOG
 ) {
     init { require(id.isNotBlank()) }
 }
@@ -35,9 +36,9 @@ data class GameWorld(
     val selectedId: String? = null
 ) {
     val selected: Creature? get() = selectedId?.let(creatures::get)
-    fun spawn(id: String): GameWorld {
+    fun spawn(id: String, kind: CreatureKind = CreatureKind.RYSMINOG): GameWorld {
         require(id !in creatures)
-        val creature = Creature(id, RysminogBase.fullResources())
+        val creature = Creature(id, kind.fullResources(), kind = kind)
         return copy(creatures = creatures + (id to creature), selectedId = selectedId ?: id)
     }
     fun select(id: String): GameWorld {
