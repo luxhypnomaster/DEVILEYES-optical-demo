@@ -660,23 +660,23 @@ class MainActivity : ComponentActivity() {
             if (absorbed) publishPresentation(before, PresentationAction.Collection)
             absorbed
         }
-        // Keep the seal and all its touch regions intact. The thin display-only
-        // overlay is laid out within the existing free gap between right medallions.
+        // A separate display-only rail avoids covering the right medallions.
+        // Equal horizontal gutters keep all central layers aligned to the same center.
+        val railInset = PlayerResourceBars.WIDTH_PX + dp(4)
+        fun centeredHudLayer() = FrameLayout.LayoutParams(-1, -1).apply {
+            leftMargin = railInset
+            rightMargin = railInset
+        }
         playerResourceBars = PlayerResourceBars(this)
         playerEffects = HudEffectBadges(this, "Эффекты игрока", true)
         val sealLayers = object : FrameLayout(this) {
             override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
                 super.onLayout(changed, l, t, r, b)
-                val upper = seal.medallionBoundsAt(1)
-                val lower = seal.medallionBoundsAt(3)
-                if (upper != null && lower != null && width >= PlayerResourceBars.WIDTH_PX) {
-                    val gapTop = kotlin.math.ceil(upper.bottom).toInt()
-                    val gapBottom = kotlin.math.floor(lower.top).toInt()
-                    val barHeight = minOf(dp(96), (gapBottom - gapTop).coerceAtLeast(0))
-                    val barWidth = PlayerResourceBars.WIDTH_PX
-                    val x = (maxOf(upper.right, lower.right).toInt() - barWidth)
-                        .coerceIn(0, width - barWidth)
-                    val y = gapTop + (gapBottom - gapTop - barHeight) / 2
+                val barWidth = PlayerResourceBars.WIDTH_PX
+                if (width >= barWidth && height > 0) {
+                    val barHeight = HudGeometry.railHeight(dp(96), height)
+                    val x = width - barWidth
+                    val y = (height - barHeight) / 2
                     playerResourceBars.measure(
                         View.MeasureSpec.makeMeasureSpec(barWidth, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(barHeight, View.MeasureSpec.EXACTLY))
@@ -684,15 +684,15 @@ class MainActivity : ComponentActivity() {
                 } else {
                     playerResourceBars.layout(0, 0, 0, 0)
                 }
-                // Mirror the display-only resource overlay on the left. Never resize the seal.
+                // The left effect indicators follow the existing medallion gap.
                 val leftUpper = seal.medallionBoundsAt(0)
                 val leftLower = seal.medallionBoundsAt(2)
                 if (leftUpper != null && leftLower != null && width > 0) {
-                    val gapTop = kotlin.math.ceil(leftUpper.bottom).toInt()
-                    val gapBottom = kotlin.math.floor(leftLower.top).toInt()
+                    val gapTop = seal.top + kotlin.math.ceil(leftUpper.bottom).toInt()
+                    val gapBottom = seal.top + kotlin.math.floor(leftLower.top).toInt()
                     val badgeWidth = minOf(dp(48), leftUpper.width().toInt(), width).coerceAtLeast(0)
                     val badgeHeight = minOf(dp(72), (gapBottom - gapTop).coerceAtLeast(0))
-                    val x = minOf(leftUpper.left, leftLower.left).toInt().coerceIn(0, width - badgeWidth)
+                    val x = (seal.left + minOf(leftUpper.left, leftLower.left).toInt()).coerceIn(0, width - badgeWidth)
                     val y = gapTop + (gapBottom - gapTop - badgeHeight) / 2
                     playerEffects.measure(
                         View.MeasureSpec.makeMeasureSpec(badgeWidth, View.MeasureSpec.EXACTLY),
@@ -704,9 +704,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         rysminogScene = RysminogSceneView(this)
-        sealLayers.addView(rysminogScene, FrameLayout.LayoutParams(-1, -1))
+        sealLayers.addView(rysminogScene, centeredHudLayer())
         centralVfx = CentralVfxView(this)
-        sealLayers.addView(centralVfx, FrameLayout.LayoutParams(-1, -1))
+        sealLayers.addView(centralVfx, centeredHudLayer())
         castRing = CastRingView(this)
         val ornament = ornamentalHud(this, { seal.medallionBoundsAt(it) }) { seal.selectedMedallionBounds() }
         val personalHalo = PersonalHaloView(this, { draft.principle }, { seal.selectedMedallionBounds() })
@@ -714,11 +714,11 @@ class MainActivity : ComponentActivity() {
             ornament.invalidate()
             personalHalo.invalidate()
         }
-        sealLayers.addView(ornament, FrameLayout.LayoutParams(-1, -1))
-        sealLayers.addView(seal, FrameLayout.LayoutParams(-1, -1))
-        sealLayers.addView(castRing, FrameLayout.LayoutParams(-1, -1))
+        sealLayers.addView(ornament, centeredHudLayer())
+        sealLayers.addView(seal, centeredHudLayer())
+        sealLayers.addView(castRing, centeredHudLayer())
         // Owner: personal contour is the top decorative layer; blue remains unchanged.
-        sealLayers.addView(personalHalo, FrameLayout.LayoutParams(-1, -1))
+        sealLayers.addView(personalHalo, centeredHudLayer())
         sealLayers.addView(playerResourceBars, FrameLayout.LayoutParams(PlayerResourceBars.WIDTH_PX, 0))
         sealLayers.addView(playerEffects, FrameLayout.LayoutParams(0, 0))
         layout.addView(sealLayers, LinearLayout.LayoutParams(-1, 0, 1f))

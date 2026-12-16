@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
 /** Display-only player resource bars. Physical pixels, not dp, along X. */
 class PlayerResourceBars(context: Context) : View(context) {
     companion object {
-        const val WIDTH_PX = 8
+        const val WIDTH_PX = HudGeometry.PLAYER_WIDTH_PX
         fun artwork(context: Context, relative: String): Bitmap =
             context.assets.open("art09/hud_minimal/v0.2/" + relative).use {
                 requireNotNull(BitmapFactory.decodeStream(it, null,
@@ -51,12 +51,12 @@ class PlayerResourceBars(context: Context) : View(context) {
         val current = values ?: return
         val pools = listOf(current.health, current.shield, current.manaHalf)
         fills.forEachIndexed { index, image ->
-            val x = index * 3
+            val x = index * (HudGeometry.STRIPE_PX + HudGeometry.GAP_PX)
             val top = height - (height * fraction(pools[index])).roundToInt()
             if (top < height) {
                 val save = canvas.save()
-                canvas.clipRect(x, top, x + 2, height)
-                canvas.drawBitmap(image, null, Rect(x, 0, x + 2, height), paint)
+                canvas.clipRect(x, top, x + HudGeometry.STRIPE_PX, height)
+                canvas.drawBitmap(image, null, Rect(x, 0, x + HudGeometry.STRIPE_PX, height), paint)
                 canvas.restoreToCount(save)
             }
         }

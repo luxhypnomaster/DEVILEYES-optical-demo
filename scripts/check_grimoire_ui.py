@@ -356,11 +356,18 @@ def main():
     tap(root, "Начать игру")
     root = snapshot("player-hud", "Шкалы игрока")
     bars = bounds(node(root, "Шкалы игрока"))
-    assert bars[2] - bars[0] == 8, "Player bars must measure exactly 8 physical pixels"
+    assert bars[2] - bars[0] == 24, "Player bars must measure exactly 24 physical pixels"
     light = bounds(node(root, "Свет"))
     life = bounds(node(root, "Жизнь"))
-    assert light[3] <= bars[1] < bars[3] <= life[1], "Bars overlap right medallions"
-    assert bars[2] == max(light[2], life[2]), "Bars not aligned to right medallions"
+    seals = [n for n in root.iter("node") if n.get("class") == "android.view.ViewGroup"
+             and any(child.get("content-desc") == "Свет" for child in n.findall("node"))]
+    assert len(seals) == 1
+    seal_bounds = bounds(seals[0])
+    assert bars[0] >= seal_bounds[2] and bars[0] >= max(light[2], life[2]), "Resource rail overlaps central HUD"
+    density = int(re.findall(r"\d+", adb("shell", "wm", "density").splitlines()[-1])[-1])
+    nominal = int(96 * density / 160 + .5) * 2
+    assert bars[3] - bars[1] == min(nominal, seal_bounds[3] - seal_bounds[1]), "Resource rail height not doubled"
+    assert abs(bars[1] + bars[3] - seal_bounds[1] - seal_bounds[3]) <= 1
     menu = bounds(node(root, "Меню"))
     confirmation = node(root, "Подтвердить формулу")
     assert confirmation.get("enabled") == "false", "Confirmation enabled without a formula"
@@ -379,6 +386,12 @@ def main():
     portrait = bounds(node(root, "Портрет Рысьминога"))
     title = bounds(node(root, "Рысьминог"))
     assert len(find_all(root, "Портрет Рысьминога")) == 1
+    strip = bounds(node(root, "Портретный ряд"))
+    card = bounds(node(root, "Карточка: Рысьминог"))
+    gap = int(4 * density / 160 + .5)
+    assert 3 * (card[2] - card[0]) + 2 * gap <= strip[2] - strip[0], "Three cards cannot fit"
+    assert card[2] - card[0] <= int(144 * density / 160 + .5)
+    assert card[0] <= portrait[0] < portrait[2] <= card[2]
     assert portrait[2] <= title[0] and max(portrait[3], title[3]) <= bounds(node(root, "Свет"))[1]
     for label, maximum in (("Здоровье существа", "20"), ("Щит существа", "10"), ("Прана существа", "100")):
         matches = [n for n in root.iter("node") if n.get("package") == PACKAGE
@@ -397,7 +410,7 @@ def main():
     assert death[3] <= player_effects[1] < player_effects[3] <= darkness[1]
     assert player_effects[0] == min(death[0], darkness[0])
     print("PASS: original creature mini-bars, distinct entity/player effect indicators, no medallion overlap.", flush=True)
-    print("PASS: one original portrait card, live entity numbers, 10-card presentation reserve, central seal unobstructed.", flush=True)
+    print("PASS: one live portrait card, projected three cards plus gaps fit the viewport; 10-card presentation reserve, central seal unobstructed.", flush=True)
     # A real screen input with no completed contour must leave confirmation disabled.
     tap(root, "Свет")
     root = snapshot("formula-incomplete", "Нарисуйте виртуальную фигуру")
@@ -474,7 +487,7 @@ def main():
     print("PASS: real early confirmation, committed active effect and HUD readout, repeat tap and original deadline do not replay.", flush=True)
     tap(root, "Меню")
     snapshot(expected=BOOK)
-    print("PASS: original player HUD, exact 8 physical pixels, right medallion gap, resource numbers and menu return.", flush=True)
+    print("PASS: original player HUD, 24 physical pixels, doubled nominal height, separate rail, resource numbers and menu return.", flush=True)
     message = "PASS: five original image views, ordered non-cyclic navigation, no overlapping controls, both returns to menu, independent persistent UI preferences; swipes both ways, no wrap, tap/vertical gesture unchanged."
     print(message)
     (output / "result.txt").write_text(message + "\n", encoding="utf-8")
