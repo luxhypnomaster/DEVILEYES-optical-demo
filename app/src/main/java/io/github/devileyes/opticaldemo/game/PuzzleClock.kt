@@ -26,6 +26,16 @@ class PuzzleClock(private val durationMs: Long = 5000L) {
     fun resume(now: Long) {
         if (active && runningSince == null) runningSince = now
     }
+    fun canFinishEarly(now: Long): Boolean =
+        active && runningSince != null && elapsed(now) < durationMs
+
+    /** Consume the active countdown once, without changing its normal deadline. */
+    internal fun finishEarly(now: Long): Boolean {
+        if (!canFinishEarly(now)) return false
+        clear()
+        return true
+    }
+
     fun finishIfDue(now: Long): Boolean {
         if (!active || runningSince == null || elapsed(now) < durationMs) return false
         clear()

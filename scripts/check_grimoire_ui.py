@@ -356,13 +356,17 @@ def main():
     assert light[3] <= bars[1] < bars[3] <= life[1], "Bars overlap right medallions"
     assert bars[2] == max(light[2], life[2]), "Bars not aligned to right medallions"
     menu = bounds(node(root, "Меню"))
+    confirmation = node(root, "Подтвердить формулу")
+    assert confirmation.get("enabled") == "false", "Confirmation enabled without a formula"
+    confirm_bounds = bounds(confirmation)
+    assert confirm_bounds[2] <= menu[0] and confirm_bounds[1] >= life[3]
     for label in ("Здоровье игрока", "Щит игрока", "Прана игрока"):
         matches = [n for n in root.iter("node") if n.get("package") == PACKAGE
                    and (n.get("content-desc") or "").startswith(label + ": ")]
         assert len(matches) == 1, label
         assert "/" in (matches[0].get("text") or ""), label
         number = bounds(matches[0])
-        assert number[2] <= menu[0] and number[3] <= menu[3], "Numbers overlap menu"
+        assert number[2] <= confirm_bounds[0] and number[3] <= menu[3], "Numbers overlap controls"
     assert menu[1] >= life[3], "Menu overlaps the central seal"
     # Wait for the existing creature to spawn; the card never fabricates resource values.
     root = snapshot("entity-portrait", "20/20")
@@ -388,6 +392,13 @@ def main():
     assert player_effects[0] == min(death[0], darkness[0])
     print("PASS: original creature mini-bars, distinct entity/player effect indicators, no medallion overlap.", flush=True)
     print("PASS: one original portrait card, live entity numbers, 10-card presentation reserve, central seal unobstructed.", flush=True)
+    # A real screen input with no completed contour must leave confirmation disabled.
+    tap(root, "Свет")
+    root = snapshot("formula-incomplete", "Нарисуйте виртуальную фигуру")
+    assert node(root, "Подтвердить формулу").get("enabled") == "false"
+    root = snapshot("formula-timeout", "Формула не распознана")
+    assert node(root, "Подтвердить формулу").get("enabled") == "false"
+    print("PASS: confirmation disabled without a recognized formula, existing automatic timeout retained.", flush=True)
     tap(root, "Меню")
     snapshot(expected=BOOK)
     print("PASS: original player HUD, exact 8 physical pixels, right medallion gap, resource numbers and menu return.", flush=True)
