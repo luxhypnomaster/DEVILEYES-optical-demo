@@ -110,6 +110,20 @@ private data class CharacterArtwork(val images: Map<String, Bitmap>, val layout:
                     }
                 }
                 require(images.keys == expected)
+                // Recolor only two development-page icons, retaining alpha,
+                // original silhouette, shading, and all archived artwork bytes.
+                for (id in listOf("prana", "ether")) {
+                    val key = "assets/icons/$id.png"
+                    val original = images.getValue(key)
+                    val pixels = IntArray(original.width * original.height)
+                    original.getPixels(pixels, 0, original.width, 0, 0, original.width, original.height)
+                    for (i in pixels.indices) {
+                        pixels[i] = DevelopmentIconPalette.recolor(id, pixels[i],
+                            i % original.width, i / original.width, original.width, original.height)
+                    }
+                    images[key] = Bitmap.createBitmap(pixels, original.width, original.height, Bitmap.Config.ARGB_8888)
+                    original.recycle()
+                }
                 val result = requireNotNull(contract)
                 val canvas = result.getJSONArray("canvas_px")
                 require(canvas.getInt(0) == 936 && canvas.getInt(1) == 1664)
@@ -193,7 +207,11 @@ private class CharacterArtworkPage(
             // existing plus image, within its reserved hit area. No new
             // touch target, no changes to source images or row positions.
             d.incrementLabel?.let { increment ->
-                require(spec.getString("value_increment") == increment)
+                // The immutable v0.2 artwork contract retains the historical
+                // regeneration label; runtime profile rules own dynamic values.
+                val sourceIncrement = spec.getString("value_increment")
+                require(sourceIncrement == increment ||
+                    (d == DevelopmentDirection.REGEN && sourceIncrement == "+0,5/с"))
                 val icon = box(spec.getJSONArray("plus_box"))
                 addText(increment, RectF(hit.left + 5f, hit.top + 1f,
                     hit.right - 5f, icon.top), 23f, true).apply {
@@ -272,7 +290,7 @@ private class CharacterArtworkPage(
             DevelopmentDirection.HEALTH -> pool(r.health, p.healthBase, false)
             DevelopmentDirection.SHIELD -> pool(r.shield, p.shieldBase, false)
             DevelopmentDirection.MANA -> pool(r.manaHalf, p.manaBaseHalf, true)
-            DevelopmentDirection.REGEN -> "Естественное восстановление: " + half(p.regenHalf) + "/с"
+            DevelopmentDirection.REGEN -> "Естественное восстановление: " + p.regenLabel + "/с"
             else -> "Будущее развитие. Расход очков недоступен."
         }
         val next = if (!d.enabled) "" else
@@ -296,7 +314,7 @@ private class CharacterArtworkPage(
                 DevelopmentDirection.HEALTH -> p.healthBase.toString()
                 DevelopmentDirection.SHIELD -> p.shieldBase.toString()
                 DevelopmentDirection.MANA -> half(p.manaBaseHalf)
-                DevelopmentDirection.REGEN -> half(p.regenHalf) + "/с"
+                DevelopmentDirection.REGEN -> p.regenLabel + "/с"
                 else -> ""
             }
             row.detail.contentDescription = d.label + ". " + details(d, p, r)

@@ -27,7 +27,7 @@ class CharacterProfileTest {
         assertEquals(listOf("Здоровье","Щит","Прана","Реген. праны","Свет","Тьма","Жизнь","Смерть",
             "Огонь","Вода","Земля","Воздух","Эфир","Кровь"), ordered.map { it.label })
         assertEquals(4, ordered.count { it.enabled })
-        assertEquals(listOf("+1", "+1", "+1", "+0,5/с"), ordered.take(4).map { it.incrementLabel })
+        assertEquals(listOf("+1", "+1", "+1", "+0,2/с"), ordered.take(4).map { it.incrementLabel })
         assertTrue(ordered.drop(4).all { it.incrementLabel == null })
         val p = CharacterProfile(level = 3, points = 4)
         for (d in ordered.drop(4)) assertNull(p.spend(d))
@@ -37,7 +37,8 @@ class CharacterProfileTest {
         assertEquals(21, upgraded.healthBase)
         assertEquals(11, upgraded.shieldBase)
         assertEquals(58, upgraded.manaBaseHalf)
-        assertEquals(3, upgraded.regenHalf)
+        assertEquals(12L, upgraded.regenTenths)
+        assertEquals("1,2", upgraded.regenLabel)
         assertNull(upgraded.spend(DevelopmentDirection.HEALTH))
     }
 
@@ -96,9 +97,40 @@ class CharacterProfileTest {
         s.advance(1000L, true)
         assertEquals(4, s.world.player.manaHalf.current)
         s.advance(1000L, false)
-        assertEquals(9, s.world.player.manaHalf.current)
+        assertEquals(8, s.world.player.manaHalf.current)
         assertEquals(21, s.world.player.health.current)
         assertEquals(1, s.world.player.shield.current)
+    }
+
+    @Test fun existingRankTenPreservesProfileAndUsesThreePranaPerSecond() {
+        val old = CharacterProfile(level = 6, xp = 10, regenRank = 10)
+        val restored = CharacterProfileCodec.decode(CharacterProfileCodec.encode(old))
+        assertEquals(old, restored)
+        assertEquals(30L, restored.regenTenths)
+        assertEquals("3", restored.regenLabel)
+        val session = VirtualSession(restored)
+        session.setPlayerMana(Pool(0,56))
+        session.advance(1000L, false)
+        assertEquals(6, session.world.player.manaHalf.current)
+        session.advance(1000L, true)
+        assertEquals(6, session.world.player.manaHalf.current)
+        assertEquals(old, session.profile)
+    }
+
+    @Test fun fractionalRegenerationIsIndependentOfFrameSizeAndPausesDuringCast() {
+        val p = CharacterProfile(level = 2, points = 1, regenRank = 1)
+        fun run(steps: List<Long>): VirtualSession = VirtualSession(p).apply {
+            setPlayerMana(Pool(0,56))
+            steps.forEach { advance(it, false) }
+        }
+        val single = run(listOf(2500L))
+        val split = run(List(50) { 50L })
+        assertEquals(6, single.world.player.manaHalf.current)
+        assertEquals(single.world.player, split.world.player)
+        val paused = run(listOf(200L))
+        paused.advance(3000L, true)
+        paused.advance(2300L, false)
+        assertEquals(6, paused.world.player.manaHalf.current)
     }
 
     @Test fun existingVictoryEventAwardsBeforeCollectionAndRestoresOnLevelUp() {

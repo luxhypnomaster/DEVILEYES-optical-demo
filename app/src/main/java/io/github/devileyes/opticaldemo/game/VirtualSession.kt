@@ -261,12 +261,19 @@ class VirtualSession(
             }
             require(dt > 0L)
             // Rates are half-units per second. K-001 §5: +1 mana/s to the player.
-            val playerRate = (if (casting) 0L else profile.regenHalf.toLong()) +
-                (if (has(playerEffects, SpellId.FLOW)) 2 else 0) + (if (leech) 2 else 0)
-            playerCredit += playerRate * dt
+            // Tenths of a unit per second, integrated in milliseconds.
+            // One existing half-unit pool increment costs 5000 credit.
+            // Preserve fractional progress; only the natural rate pauses during a cast.
+            val playerRate = (if (casting) 0L else profile.regenTenths) +
+                (if (has(playerEffects, SpellId.FLOW)) 10 else 0) + (if (leech) 10 else 0)
             val playerMana = world.player.manaHalf
-            val pGain = (playerCredit / 1000L).coerceAtMost(playerMana.maximum.toLong()).toInt()
-            playerCredit %= 1000L
+            val room = (playerMana.maximum - playerMana.current).toLong() * 5000L
+            val remaining = (room - playerCredit).coerceAtLeast(0L)
+            // Bound before multiplication: no overflow or accumulated credit at capacity.
+            if (playerRate > 0L && dt >= ceilDiv(remaining, playerRate)) playerCredit = room
+            else playerCredit += playerRate * dt
+            val pGain = (playerCredit / 5000L).toInt()
+            playerCredit %= 5000L
             setPlayerMana(playerMana.withCurrent(playerMana.current + pGain))
             if (world.player.manaHalf.current == world.player.manaHalf.maximum) playerCredit = 0L
             playerEffects = decay(playerEffects, dt)

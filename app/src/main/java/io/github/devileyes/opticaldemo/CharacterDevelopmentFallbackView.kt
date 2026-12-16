@@ -135,7 +135,7 @@ internal class CharacterDevelopmentFallbackView(
                     DevelopmentDirection.HEALTH -> poolDetails(r.health, p.healthBase, false)
                     DevelopmentDirection.SHIELD -> poolDetails(r.shield, p.shieldBase, false)
                     DevelopmentDirection.MANA -> poolDetails(r.manaHalf, p.manaBaseHalf, true)
-                    DevelopmentDirection.REGEN -> half(p.regenHalf) + "/с\nЕстественное восстановление"
+                    DevelopmentDirection.REGEN -> p.regenLabel + "/с\nЕстественное восстановление"
                     else -> ""
                 }
                 addView(label("Ранг " + rank, 12f))

@@ -12,7 +12,7 @@ enum class DevelopmentDirection(val label: String, val enabled: Boolean) {
 
     val incrementLabel: String? get() = when (this) {
         HEALTH, SHIELD, MANA -> "+1"
-        REGEN -> "+0,5/с"
+        REGEN -> "+0,2/с"
         else -> null
     }
 }
@@ -57,7 +57,10 @@ data class CharacterProfile(
     val healthBase get() = 20 + healthRank
     val shieldBase get() = 10 + shieldRank
     val manaBaseHalf get() = 56 + 2 * manaRank
-    val regenHalf get() = 2 + regenRank
+    // Rate in tenths of a whole prana unit per second. Saved ranks unchanged.
+    val regenTenths get() = 10L + 2L * regenRank
+    val regenLabel get() = (regenTenths / 10L).toString() +
+        if (regenTenths % 10L == 0L) "" else "," + (regenTenths % 10L)
     fun initialResources() = Resources(Pool(healthBase, healthBase),
         Pool(manaBaseHalf, manaBaseHalf), Pool(0, shieldBase))
 
